@@ -1,0 +1,25 @@
+customCategory: TTON_CategoryManage
+name: ChangeSexScene
+description: "{{render_template(\"ostimnet_actions/ostimnet_action_change_sex_scene_rag\")}}"
+questEditorId: TTON_MainController
+scriptName: TTON_Actions
+executionFunctionName: ChangeSexSceneRagExecute
+parameterMapping:
+  - type: speaker
+    name: akActor
+    description: Speaker Actor parameter (triggering entity)
+  - type: dynamic
+    name: initiator
+    description: Actor's display name who actually initiated or requested the change. For dom and aggressive intent, it should be one of dominant/aggressor actors, not submissive/victim.
+    useNearbyActors: false
+  - type: dynamic
+    name: reasoning
+    description: Describe the new physical position, sexual act, orientation/gaze, or physical contact/grip change being initiated or agreed to in 1 short sentence.
+enabled: true
+eligibilityRules:
+  - conditions:
+      - decoratorName: is_rag_sex_scene_change_available
+        arguments:
+          - currentActor
+        comparisonOperator: ==
+        expectedValue: "available"

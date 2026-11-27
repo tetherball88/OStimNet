@@ -13,6 +13,7 @@
 #include "src/ScheduledEvalService.h"
 #include "src/PulloutService.h"
 #include "src/OVirginityService.h"
+#include "src/RagSceneSearchService.h"
 #include "src/ui/ModalManager.h"
 #include "src/ui/SessionEpoch.h"
 #include "src/ui/UIManager.h"
@@ -208,6 +209,7 @@ SKSEPluginLoad(const LoadInterface* skse) {
                         if (auto* listener = OStimNet::OStimEventListener::GetInstance())
                             listener->Reset();
                         OStimNet::LocationScanService::GetSingleton().Reset();
+                        OStimNet::RagSceneSearchService::GetSingleton().Reset();
                         break;
 
                     case SKSE::MessagingInterface::kNewGame:
@@ -219,6 +221,7 @@ SKSEPluginLoad(const LoadInterface* skse) {
                         if (auto* listener = OStimNet::OStimEventListener::GetInstance())
                             listener->Reset();
                         OStimNet::LocationScanService::GetSingleton().Reset();
+                        OStimNet::RagSceneSearchService::GetSingleton().Reset();
                         OStimNet::Config::GetSingleton().InitFromConfig();
                         OStimNet::PulloutService::GetSingleton().SyncOStimPulloutSetting();
                         RegisterHotkeyInputSink();

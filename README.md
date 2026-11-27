@@ -11,7 +11,6 @@ This integration mod creates a powerful bridge between **SkyrimNet** AI framewor
 - **[📚 Available Actions](docs/Actions.md)**
 - **[⚙️ Configuration Settings](docs/Config.md)**
 - **[🎭 Intents, Roles, Scenes & Threads](docs/Intents.md)**
-- **[⏳ Thread Phases](docs/Phases.md)**
 - **[👀 Spectators System](docs/Spectators.md)**
 - **[🧠 AI Encounter Evaluations](docs/Evaluations.md)**
 - **[📝 Scene Descriptions](docs/Descriptions.md)**
@@ -43,10 +42,10 @@ This integration mod creates a powerful bridge between **SkyrimNet** AI framewor
 
 The mod creates a seamless bridge between SkyrimNet and OStim through several key systems:
 
-1. **The Game Master AI**: A specialized AI agent that manages the narrative flow of intimate encounters behind the scenes.
+1. **The Game Master AI & Semantic RAG Scene Search**:
    - Evaluates whether characters are genuinely willing based on their personality and relationship dynamics before a scene starts.
    - Automatically assigns distinct roles (e.g., dominant/submissive, initiator/responder) and infers the scene's *Intent* (Romantic, Lustful, Transactional, Dom, Aggressive).
-   - Can automatically advance scenes over time, logically progressing them through natural phases (Undressing → Foreplay → Oral → Sex).
+   - Selects and transitions animations using natural-language semantic RAG (vector retrieval in OStim Navigator + Jev reranking) grounded directly in recent dialogue, thoughts, furniture, and intent — and can also advance scenes automatically over time.
 
 2. **Data layer on top of OStim threads** - OStimNet enreaches OStim threads with additional metadata, allowing the AI to understand the context of ongoing encounters and make informed decisions about how to proceed. It adds to each thread intent evaluated by LLM, tracks thread continuation, tracks climax participants and their climax descriptions.
 
@@ -79,7 +78,7 @@ The mod creates a seamless bridge between SkyrimNet and OStim through several ke
 Simply engage in conversation with NPCs and let the AI interpret your dialogue naturally:
 
 - 💬 *"Would you like to join me somewhere more private?"* might trigger `StartNewSex`
-- 💬 During an encounter, saying *"Let's try something different"* might trigger `ChangeSexScenePosition`
+- 💬 During an encounter, saying *"Let's try something different"* might trigger `ChangeSexScene` (via `ManageIntimateScenes`)
 - 💬 *"Perhaps we should invite Lydia to join us"* could trigger `InviteToYourSex`
 
 ## 💡 Tips

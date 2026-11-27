@@ -1,0 +1,20 @@
+{% set _items = [] -%}
+{% if is_rag_sex_scene_change_available(npc.UUID) == "available" -%}
+{% set _items = append(_items, "change position, sexual act, orientation/gaze, or physical contact/grip") -%}
+{% endif -%}
+{% if is_sex_scene_pace_change_available(npc.UUID) == "available" -%}
+{% set _items = append(_items, "change speed/pace") -%}
+{% endif -%}
+{% if is_sex_scene_intent_change_available(npc.UUID) == "available" -%}
+{% set _items = append(_items, "change emotional tone/intent") -%}
+{% endif -%}
+{% if is_invite_to_your_sex_available(npc.UUID) == "available" -%}
+{% set _items = append(_items, "invite a nearby person to join") -%}
+{% endif -%}
+{% if is_pullout_decision_available(npc.UUID) == "available" -%}
+{% set _items = append(_items, "ask partner to pull out or allow finishing inside") -%}
+{% endif -%}
+{% if is_stop_sex_available(npc.UUID) == "available" -%}
+{% set _items = append(_items, "stop/end the sexual encounter") -%}
+{% endif -%}
+Actions to manage ongoing sex (trigger whenever you OR your partner initiates, requests, or narrates a physical change that differs from the current animation and you go along with it — the in-game animation will not change otherwise){% if length(_items) > 0 %} — {% for item in _items %}{% if loop.index > 0 %}; {% endif %}{{ item }}{% endfor %}{% endif %}

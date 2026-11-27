@@ -164,13 +164,12 @@ namespace OStimNet::SkyrimNetIntegration {
                               bool forceChat = false);
 
     /**
-     * Send the "ostimnet_evaluate_scene_advance" prompt to the LLM to choose the next
-     * position/activity for a running sexual scene.
+     * Triggers a scheduled RAG scene advance for a running sexual scene.
      *
      * @param threadID   Active OStim thread ID.
-     * @param onDone     Called in all terminal paths (success, null, error after ignore).
-     * @param forceChat  When true, bypasses Jev Decisions and forces the GM chat LLM path.
-     * @return true if the LLM task was successfully queued.
+     * @param onDone     Called in all terminal paths.
+     * @param forceChat  Unused (retained for signature compatibility).
+     * @return true if the scene-advance mod event was dispatched.
      */
     bool EvaluateScheduledSceneAdvance(int threadID, std::function<void()> onDone, bool forceChat = false);
 

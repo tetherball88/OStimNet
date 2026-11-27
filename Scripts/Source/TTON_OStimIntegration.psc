@@ -1,10 +1,19 @@
 scriptname TTON_OStimIntegration
 
-; Starts a new OStim scene with the given actors and actions
-; @param actors Array of actors to include in the scene
-; @param actions Optional scene actions or actions to filter by
+string Function BoolToJson(bool val) global
+    if(val)
+        return "1"
+    endif
+    return "0"
+EndFunction
+
+string Function BuildRagParamsJson(string mode, string furn, bool forceFurn, string activity, string intent, bool alreadySorted, bool isStart, bool isGroupJoin, int threadID) global
+    return "{\"mode\":\"" + mode + "\",\"furniture\":\"" + furn + "\",\"forceFurn\":" + BoolToJson(forceFurn) + ",\"activity\":\"" + activity + "\",\"intent\":\"" + intent + "\",\"alreadySorted\":" + BoolToJson(alreadySorted) + ",\"isStart\":" + BoolToJson(isStart) + ",\"isGroupJoin\":" + BoolToJson(isGroupJoin) + ",\"threadID\":" + threadID + "}"
+EndFunction
+
+; Starts a new OStim sexual scene using RAG scene search
 ; @returns Thread ID of the new scene, or -1 if failed
-int function StartOstimSex(Actor[] dom = none, Actor[] sub = none, string actions = "", string sexualPosition = "", string intent = "", Actor[] initiator = none) global
+int function StartOstimSex(Actor[] dom = none, Actor[] sub = none, string intent = "", Actor[] initiator = none, string reasoning = "", string undressMode = "") global
     Actor player = TTON_JData.GetPlayer()
     Actor[] actors = PapyrusUtil.MergeActorArray(dom, sub, true)
     if(!actors || actors.Length == 0)
@@ -79,36 +88,55 @@ int function StartOstimSex(Actor[] dom = none, Actor[] sub = none, string action
         TTON_Debug.debug("Finished waiting for actors to be near furniture. Stucktimer: " + stucktimer)
     endif
 
-    TTON_Debug.info("StartOstim: Starting sexual scene with actors: " + actors + ", actions: " + actions)
-    bool isFemdom = dom && dom.Length > 0 && dom[0] && dom[0].GetActorBase().GetSex() == 1
+    TTON_Debug.info("StartOstim: Starting sexual scene with actors: " + actors + ", intent: " + intent)
+    Actor leadActor = none
+    if(initiator && initiator.Length > 0 && initiator[0])
+        leadActor = initiator[0]
+    elseif(dom && dom.Length > 0)
+        leadActor = dom[0]
+    endif
     string newScene = ""
-    string phase = OStimNet.GetInitialPhaseByIntent(intent, hasPlayer)
-    bool canUseDefaultUndress = phase == "undressing" && actors.length == 2 && actors[0].GetActorBase().GetSex() == 0 && actors[1].GetActorBase().GetSex() == 1 && OStimNavigator.IsSceneLoaded("OStim2PStandingApartMF")
+    bool canUseDefaultUndress = undressMode == "true" && actors.length == 2 && actors[0].GetActorBase().GetSex() == 0 && actors[1].GetActorBase().GetSex() == 1 && OStimNavigator.IsSceneLoaded("OStim2PStandingApartMF")
+    int ragStartGen = OStimNet.GetLocationGeneration()
 
     if(!furn && canUseDefaultUndress)
-        TTON_Debug.debug("StartOstim: Skipping scene search for undressing phase with 2 MF actors. Using default undressing scene.")
+        TTON_Debug.debug("StartOstim: Skipping scene search for undressing with 2 MF actors. Using default undressing scene.")
         newScene = "OStim2PStandingApartMF"
     elseif(furn)
-        newScene = TTON_SceneSearch.SceneSexSearch(actors, true, OFurniture.GetFurnitureType(furn), actions, sexualPosition, intent, true, isFemdom, hasPlayer, true)
+        string furnType = OFurniture.GetFurnitureType(furn)
+        string furnParams = BuildRagParamsJson("sex", furnType, true, "", intent, true, true, false, -1)
+        newScene = OStimNet.SearchSceneRAG(actors, dom, leadActor, furnParams, reasoning)
         if(newScene == "")
-            TTON_Debug.warn("StartOstim: No compatible scene found on furniture " + furn + " (type=" + OFurniture.GetFurnitureType(furn) + "). Falling back to floor.")
+            TTON_Debug.warn("StartOstim: No compatible scene found on furniture " + furn + " (type=" + furnType + "). Falling back to floor.")
             StorageUtil.FormListRemove(none, "TTON_FurnitureList", furn)
             furn = none
             if(canUseDefaultUndress)
                 newScene = "OStim2PStandingApartMF"
             else
-                newScene = TTON_SceneSearch.SceneSexSearch(actors, false, "", actions, sexualPosition, intent, true, isFemdom, hasPlayer, true)
+                string floorFallbackParams = BuildRagParamsJson("sex", "", false, "", intent, true, true, false, -1)
+                newScene = OStimNet.SearchSceneRAG(actors, dom, leadActor, floorFallbackParams, reasoning)
             endif
         endif
     else
-        newScene = TTON_SceneSearch.SceneSexSearch(actors, false, "", actions, sexualPosition, intent, true, isFemdom, hasPlayer, true)
+        string floorParams = BuildRagParamsJson("sex", "", false, "", intent, true, true, false, -1)
+        newScene = OStimNet.SearchSceneRAG(actors, dom, leadActor, floorParams, reasoning)
+    endif
+
+    if(ragStartGen != OStimNet.GetLocationGeneration())
+        TTON_Debug.info("StartOstim: Player moved to another location during scene search. Canceling scene.")
+        if(furn)
+            StorageUtil.FormListRemove(none, "TTON_FurnitureList", furn)
+        endif
+        TTON_Utils.SetActorsPending(actors, false)
+        TTON_Utils.FreeParticipants(actors)
+        return -1
     endif
 
     if(newScene == "")
         if(furn)
             StorageUtil.FormListRemove(none, "TTON_FurnitureList", furn)
         endif
-        TTON_Debug.err("StartOstim: No compatible starting animation found for actors: " + actors + " (intent=" + intent + ", actions=" + actions + "). Aborting scene start.")
+        TTON_Debug.err("StartOstim: No compatible starting animation found for actors: " + actors + " (intent=" + intent + "). Aborting scene start.")
         Debug.Notification("OStimNet: No compatible animations found for these participants.")
         TTON_Utils.SetActorsPending(actors, false)
         TTON_Utils.FreeParticipants(actors)
@@ -130,6 +158,9 @@ int function StartOstimSex(Actor[] dom = none, Actor[] sub = none, string action
     endif
     int claimToken = OStimNet.ClaimThread(intent, true, dom, sub)
     int newThreadID = OThreadBuilder.Start(builderID)
+    if(!furn && newScene == "OStim2PStandingApartMF" && newThreadID != -1)
+        StorageUtil.IntListAdd(none, "TTONUndressing_PendingStart", newThreadID)
+    endif
     OStimNet.ConfirmThread(claimToken, newThreadID)
     TTON_Utils.SetActorsPending(actors, false)
     TTON_Utils.FreeParticipants(actors)
@@ -137,7 +168,7 @@ int function StartOstimSex(Actor[] dom = none, Actor[] sub = none, string action
     return newThreadID
 endfunction
 
-int Function StartOStimCaring(Actor initiator, Actor participant, string actions = "", string intent = "", Actor mainActor = none, Actor secondaryActor = none) global
+int Function StartOStimCaring(Actor initiator, Actor participant, string actions = "", string intent = "", Actor mainActor = none, Actor secondaryActor = none, string reasoning = "") global
     Actor player = TTON_JData.GetPlayer()
     if(!initiator || !participant)
         TTON_Debug.warn("StartOStimCaring: invalid actors provided.")
@@ -171,8 +202,23 @@ int Function StartOStimCaring(Actor initiator, Actor participant, string actions
     actors = OActorUtil.Sort(actors, OActorUtil.EmptyArray())
 
     TTON_Debug.info("StartOstim: Starting non-sexual scene with actors: " + actors + ", actions: " + actions)
-    string actionfallback = ""
-    string newScene = TTON_SceneSearch.SearchCareScene(actors, intent, actions, initiator, actionfallback)
+    Actor effectiveMain = initiator
+    Actor effectiveSecondary = participant
+    if(mainActor && secondaryActor)
+        effectiveMain = mainActor
+        effectiveSecondary = secondaryActor
+    endif
+    Actor[] careMain = OActorUtil.ToArray(effectiveMain)
+    Actor[] careSecondary = OActorUtil.ToArray(effectiveSecondary)
+
+    int ragStartGen = OStimNet.GetLocationGeneration()
+    string careParams = BuildRagParamsJson("care", "", false, actions, intent, true, true, false, -1)
+    string newScene = OStimNet.SearchSceneRAG(actors, careMain, initiator, careParams, reasoning)
+    if(ragStartGen != OStimNet.GetLocationGeneration())
+        TTON_Debug.info("StartOStimCaring: Player moved to another location during scene search. Canceling scene.")
+        TTON_Utils.SetActorsPending(actors, false)
+        return -1
+    endif
     if(newScene == "")
         TTON_Debug.err("StartOStimCaring: No compatible care animation found for actors: " + actors + " (intent=" + intent + ", actions=" + actions + "). Aborting scene start.")
         Debug.Notification("OStimNet: No compatible care animations found for these participants.")
@@ -187,14 +233,6 @@ int Function StartOStimCaring(Actor initiator, Actor participant, string actions
     OThreadBuilder.NoPlayerControl(builderID)
 
     OThreadBuilder.SetStartingAnimation(builderID, newScene)
-    Actor effectiveMain = initiator
-    Actor effectiveSecondary = participant
-    if(mainActor && secondaryActor)
-        effectiveMain = mainActor
-        effectiveSecondary = secondaryActor
-    endif
-    Actor[] careMain = OActorUtil.ToArray(effectiveMain)
-    Actor[] careSecondary = OActorUtil.ToArray(effectiveSecondary)
     int claimToken = OStimNet.ClaimThread(intent, false, careMain, careSecondary)
     int newThreadID = OThreadBuilder.Start(builderID)
     OStimNet.ConfirmThread(claimToken, newThreadID)
@@ -217,20 +255,22 @@ EndFunction
 ; @param newIntent     The new intent string (e.g. "dom", "lustful", "romantic")
 ; @param newMainActors Actors to assign as the primary role for the new intent.
 ;                      Remaining thread participants become secondary automatically.
-Function OStimChangeIntent(Actor akActor, string newIntent, Actor[] newMainActors) global
+Function OStimChangeIntent(Actor akActor, string newIntent, Actor[] newMainActors, string reasoning = "") global
     int ThreadID = OActor.GetSceneID(akActor)
     if(ThreadID == -1)
         TTON_Debug.warn("OStimChangeIntent: actor " + akActor + " is not in any active thread.")
         return
     endif
     OStimNet.SetThreadIntent(ThreadID, newIntent, newMainActors)
-    OStimChangeScene(akActor, "", "", newIntent)
+    OStimChangeScene(akActor, newIntent, akActor, reasoning)
 EndFunction
 
-; Changes the animation scene of an ongoing OStim scene
-; @param ThreadId The ID of the thread to modify
-Function OStimChangeScene(Actor akActor, string activity, string sexualPosition, string intent) global
+; Changes the animation scene of an ongoing OStim scene via RAG
+Function OStimChangeScene(Actor akActor, string intent, Actor requestor = none, string reasoning = "") global
     int ThreadID = OActor.GetSceneID(akActor)
+    if(ThreadID == -1 || !OThread.IsRunning(ThreadID))
+        return
+    endif
     string furn = OThread.GetFurnitureType(ThreadID)
     if(furn == "none" || furn == "floor")
         furn = ""
@@ -238,40 +278,20 @@ Function OStimChangeScene(Actor akActor, string activity, string sexualPosition,
     bool forceFurn = true
 
     Actor[] actors = OThread.GetActors(ThreadID)
-    if(activity == "")
-        string currentSceneId = OThread.GetScene(ThreadID)
-        int[] allActivities = OMetadata.FindAllActionsCSV(currentSceneId, "intercourse")
-        if(allActivities.Length == 0)
-            allActivities = OMetadata.FindAllActionsCSV(currentSceneId, "fellatio,cunnilingus,anilingus,testicularlicking")
-        endif
-        if(allActivities.Length == 0)
-            allActivities = OMetadata.FindAllActionsCSV(currentSceneId, "sexual")
-        endif
-        if(allActivities.Length > 0)
-            int selectedActivity = Utility.RandomInt(0, allActivities.Length - 1)
-            activity = OMetadata.GetActionType(currentSceneId, allActivities[selectedActivity])
-        endif
-    endif
-    string actionBlacklist = ""
-    if(activity != "")
-        actionBlacklist = OStimNet.GetActionBlacklistForActivity(activity)
-    endif
-    if(sexualPosition == "" && actionBlacklist == "")
-        string[] tags = OMetadata.GetSceneTags(OThread.GetScene(ThreadID))
-        sexualPosition = OStimNet.GetSexualPositionFromTags(tags)
-    endif
     if(intent == "")
         intent = OStimNet.GetThreadIntent(ThreadID)
     endif
-    bool isFemdom = false
     Actor[] mainActors = OStimNet.GetMainActors(ThreadID)
-    if(mainActors.Length > 0 && mainActors[0])
-        isFemdom = mainActors[0].GetActorBase().GetSex() == 1
+    Actor effectiveRequestor = requestor
+    if(!effectiveRequestor)
+        effectiveRequestor = akActor
     endif
-    string sceneId = TTON_SceneSearch.SceneSexSearch(actors, forceFurn, furn, activity, sexualPosition, intent, false, isFemdom, ThreadID == 0, false)
-    ; try to navigate to new scene
-    ; if no scene with requested action type skup this scene change
-    if(sceneId)
+    string changeParams = BuildRagParamsJson("sex", furn, forceFurn, "", intent, true, false, false, ThreadID)
+    string sceneId = OStimNet.SearchSceneRAG(actors, mainActors, effectiveRequestor, changeParams, reasoning)
+    if(!OThread.IsRunning(ThreadID))
+        return
+    endif
+    if(sceneId != "")
         OThread.WarpTo(ThreadID, sceneId, 5)
     endif
 EndFunction
@@ -298,24 +318,48 @@ EndFunction
 ; @param newIntent The new intent string for the thread
 ; @param main LLM-evaluated main actors for the new thread (optional, actor-add path)
 ; @param secondary LLM-evaluated secondary actors for the new thread (optional, actor-add path)
-function AddActorsToActiveThread(int ThreadID, actor[] newActors, string newIntent, Actor[] main = none, Actor[] secondary = none) global
-    TTON_Utils.SetActorsPending(newActors, false)
+function AddActorsToActiveThread(int ThreadID, actor[] newActors, string newIntent, Actor[] main = none, Actor[] secondary = none, Actor requestor = none, string reasoning = "") global
     if(!newActors || newActors.Length == 0)
         TTON_Debug.warn("AddActorsToActiveThread: no actors provided for thread " + ThreadID + ".")
         return
     endif
     if(!OThread.IsRunning(ThreadID))
+        TTON_Utils.SetActorsPending(newActors, false)
         return
     endif
     Actor[] currentActors = OThread.GetActors(ThreadID)
     Actor[] filteredActors = PapyrusUtil.RemoveActor(PapyrusUtil.GetDiffActor(newActors, currentActors, false, false), none)
     if(filteredActors.Length == 0)
+        TTON_Utils.SetActorsPending(newActors, false)
         TTON_Debug.warn("AddActorsToActiveThread: all candidate actors are already in thread " + ThreadID + ".")
         return
     endif
+
+    Actor[] combinedActors = PapyrusUtil.MergeActorArray(currentActors, filteredActors, true)
+    string migFurn = OThread.GetFurnitureType(ThreadID)
+    if(migFurn == "none" || migFurn == "floor" || (migFurn != "" && !OFurniture.IsChildOf("bed", migFurn)))
+        migFurn = ""
+    endif
+    Actor effectiveRequestor = requestor
+    if(!effectiveRequestor && filteredActors.Length > 0)
+        effectiveRequestor = filteredActors[0]
+    endif
+    string joinParams = BuildRagParamsJson("sex", migFurn, false, "", newIntent, false, false, true, ThreadID)
+    string startingScene = OStimNet.SearchSceneRAG(combinedActors, main, effectiveRequestor, joinParams, reasoning)
+    TTON_Utils.SetActorsPending(newActors, false)
+    if(!OThread.IsRunning(ThreadID))
+        TTON_Debug.info("AddActorsToActiveThread: thread " + ThreadID + " ended while resolving group scene.")
+        return
+    endif
+
     OStimNet.SetContinuationOverride(ThreadID, newIntent, main, secondary)
     OStimNet.SetThreadContinuation(ThreadID, true)
-    int newThreadID = OStimHotSwap.AddActorsToThread(ThreadID, filteredActors)
+    int newThreadID = -1
+    if(startingScene != "")
+        newThreadID = OStimHotSwap.AddActorsToThreadEx(ThreadID, filteredActors, startingScene)
+    else
+        newThreadID = OStimHotSwap.AddActorsToThread(ThreadID, filteredActors)
+    endif
     if(newThreadID == -1)
         OStimNet.SetThreadContinuation(ThreadID, false)
         TTON_Debug.warn("AddActorsToActiveThread: OStimHotSwap failed to add actors to thread " + ThreadID + "; cleared continuation state.")

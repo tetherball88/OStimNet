@@ -1,6 +1,6 @@
 {# Decision template: 2-step evaluation before starting a new sexual encounter (StartNewSex).
    Step 1 identifies the sexual intent and nearby furniture.
-   Step 2 evaluates participant consent/willingness, main/secondary role combinations, activity, and position. #}
+   Step 2 evaluates participant consent/willingness, main/secondary role combinations, and optional undressing. #}
 {% set ostimNetSettings = ostimnet_settings(player.UUID) %}
 {% set enableAggressiveIntent = ostimNetSettings.enableAggressiveIntent %}
 
@@ -20,11 +20,6 @@
 
         #### Role Definitions for `{{ intent }}`
         {{ render_template("ostimnet_intents\\ostimnet_intents_roles_conditional") }}
-
-        {% if length(activities) > 1 %}
-        #### Activity Preferences for `{{ intent }}`
-        {{ render_template("ostimnet_intents\\ostimnet_intents_preferences") }}
-        {% endif %}
     {% endif %}
 [ end state ]
 
@@ -102,24 +97,12 @@
         [ end question ]
     {% endif %}
 
-    {% if length(activities) > 1 %}
-        [ question activity choice ]
-            Select the opening{% if openingPhase == "foreplay" %} foreplay{% elif openingPhase == "oral" %} oral{% elif openingPhase == "sex" %} intercourse{% else %} sexual{% endif %} activity for this `{{ intent }}` encounter based on `recent_events` and the participants' preferences.
+    {% if askUndress %}
+        [ question undress noul ]
+            Should {{ actorNames }} begin with a dedicated undressing sequence where they take off their clothes first before sexual contact, based on `recent_events`, the `{{ intent }}` mood, and the urgency of the moment?
             [ criteria ]
-                {% for act in activities -%}
-                    {{ act.id }}: {{ act.desc }}
-                {% endfor -%}
-            [ end criteria ]
-        [ end question ]
-    {% endif %}
-
-    {% if length(positions) > 1 %}
-        [ question position choice ]
-            Select the opening physical position that best fits `recent_events`, the `{{ intent }}` intent, and the participants' personalities. Avoid defaulting to missionary/doggy unless it genuinely fits best.
-            [ criteria ]
-                {% for pos in positions -%}
-                    {{ pos.id }}: {{ pos.desc }}
-                {% endfor -%}
+                true: Unhurried, sensual, teasing, or deliberate buildup where taking time to undress each other first fits naturally
+                false: Urgent, heated, rough, spontaneous, or immediate encounter where they go straight into physical sexual contact without a separate undressing sequence
             [ end criteria ]
         [ end question ]
     {% endif %}

@@ -9,7 +9,6 @@
 #include "EventPayloadBuilder.h"
 #include "OStimEventListener.h"
 #include "PulloutService.h"
-#include "SexualPhase.h"
 #include "SpeakerSelector.h"
 #include "ThreadRegistry.h"
 #include "api/OstimNG-API-Thread.h"

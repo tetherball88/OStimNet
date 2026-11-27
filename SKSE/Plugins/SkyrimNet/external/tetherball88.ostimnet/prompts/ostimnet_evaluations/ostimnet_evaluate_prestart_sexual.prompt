@@ -78,22 +78,10 @@ Role assignment rules for included actors only:
 **Furniture** — choose from:
 {{ render_template("helpers\\ostimnet_furniture_bit") }}
 
-{% if phasesEnabled %}
-**Opening Activity & Position (Phases Enabled):**
-Determine the opening phase based on your chosen `intent` and `furniture`:
-- If `intent` is `romantic`, `participant_count == 2`, `undressingEnabled` is `{{ undressingEnabled }}`, and `furniture` is `"floor"` (or `""`): the opening phase is **undressing** — set `"sexualActivity": ""` and `"sexualPosition": ""`.
-- Otherwise, if `intent` is `romantic` or `lustful`: the opening phase is **foreplay** — choose `"sexualActivity"` from the compatible foreplay activities (`{{ foreplayActivities }}`) or `""` for generic, and set `"sexualPosition": ""`.
-- If `intent` is `transactional`: the opening phase is **oral** — choose `"sexualActivity"` from the compatible oral activities (`{{ oralActivities }}`) or `""` for generic, and set `"sexualPosition": ""`.
-- If `intent` is `dom`{% if enableAggressiveIntent %} or `aggressive`{% endif %}: the opening phase is **intercourse** — choose `"sexualActivity"` from the compatible intercourse activities (`{{ sexActivities }}`) or `""` for generic, and choose `"sexualPosition"` from `{{ availablePositions }}` (or `""` for any).
-{% else %}
-**Sexual Activity** — choose a specific activity from the compatible activities (`{{ allSexualActivities }}`), or `""` for generic:
-- **romantic:** {{ render_template("ostimnet_intents_definitions\\ostimnet_intent_romantic_preferences") }}
-- **lustful:** {{ render_template("ostimnet_intents_definitions\\ostimnet_intent_lustful_preferences") }}
-- **transactional:** {{ render_template("ostimnet_intents_definitions\\ostimnet_intent_transactional_preferences") }}
-- **dom:** {{ render_template("ostimnet_intents_definitions\\ostimnet_intent_dom_preferences") }}
-{% if enableAggressiveIntent %}- **aggressive:** {{ render_template("ostimnet_intents_definitions\\ostimnet_intent_aggressive_preferences") }}{% endif %}
-
-**Sexual Position** — if the chosen activity is penetrative intercourse (`{{ sexActivities }}`), choose from `{{ availablePositions }}` (avoid defaulting to missionary/doggy unless it genuinely fits best); otherwise set `"sexualPosition": ""`.
+{% if askUndress %}
+**Undressing Sequence (`undress`)** — only applies when `furniture` is `"floor"` (or `""`):
+- `true`: Unhurried, sensual, teasing, or deliberate buildup where taking time to undress each other first fits naturally.
+- `false`: Urgent, heated, rough, spontaneous, or immediate encounter (or when using furniture) where they go straight into physical sexual contact.
 {% endif %}
 
 ---
@@ -125,9 +113,8 @@ Before writing the JSON, verify that every included actor appears in exactly one
     "intent": "chosen intent keyword",
     "mainActors": ["Display names of main role actors"],
     "secondaryActors": ["Display names of secondary role actors"],
-    "sexualPosition": "position from available list",
-    "sexualActivity": "single activity keyword",
-    "furniture": "exact furniture type from available list"
+    "furniture": "exact furniture type from available list",
+    "undress": false
   }
 }
 {% endraw %}
@@ -136,6 +123,6 @@ Before writing the JSON, verify that every included actor appears in exactly one
 [end system]
 
 [user]
-Determine the intent, evaluate willingness, assign roles, and select scene details (position, activity, furniture) for the sexual scene involving {{ actorNames }}. Base all judgments on the profiles and recent events above.
+Determine the intent, evaluate willingness, assign roles, and select scene details (furniture{% if askUndress %} and whether to open with an undressing sequence{% endif %}) for the sexual scene involving {{ actorNames }}. Base all judgments on the profiles and recent events above.
 Return raw JSON only. No markdown. Start with `{`, end with `}`.
 [end user]

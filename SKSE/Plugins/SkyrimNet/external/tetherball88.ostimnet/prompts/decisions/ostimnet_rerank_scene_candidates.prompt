@@ -1,0 +1,92 @@
+{# Decision template: Stage 2 semantic reranker for OStim RAG scene selection.
+   Receives the Top-K structurally filtered candidate animations from OStimNavigator
+   and selects the single animation that best matches the real recent dialogue,
+   participant thoughts, requested transition goal, and scene setup. #}
+
+[ state scene_setup ]
+    {% if reasoning != "" %}Requested next animation / goal: {{ reasoning }}
+    {% endif -%}
+    Mode: {% if mode == "care" %}non-sexual affectionate interaction{% elif mode == "afterglow" %}post-climax non-sexual afterglow (cuddling, hugging, gentle kissing, spooning, or resting together){% else %}intimate / sexual encounter{% endif %}{% if intent != "" %} (`{{ intent }}` tone){% endif %}
+    Surface: {{ furniture }}
+    {% if activity != "" %}Activity: {{ activity }}
+    {% endif -%}
+    Participants:
+    {% for p in participants -%}
+    - {{ p.name }} ({{ default(p.anatomy, p.sex) }}, {{ p.role }} role)
+    {% endfor -%}
+    {% if currentSceneDescription != "" %}Previous animation (being REPLACED — transitioning OUT of this): {{ currentSceneDescription }}{% endif %}
+[ end state ]
+
+[ state recent_dialogue ]
+    {% set recentEvents = get_recent_events(45, actorUUIDs) -%}
+    {% set _dialogueEvents = [] -%}
+    {% for ev in recentEvents -%}
+        {% if ev.type == "dialogue" or ev.type == "dialogue_npc" or ev.type == "dialogue_player" or ev.type == "dialogue_player_stt" or ev.type == "dialogue_player_text" or ev.type == "dialogue_background" or ev.type == "direct_narration" or ev.type == "gamemaster_dialogue" -%}
+            {% set _evText = format_event(ev, "compact") -%}
+            {% if _evText != "" -%}
+                {% if ev.type == "direct_narration" or ev.type == "gamemaster_dialogue" or isValidActor(ev.originatingActor) -%}
+                    {% set _dialogueEvents = append(_dialogueEvents, ev) -%}
+                {% endif -%}
+            {% endif -%}
+        {% endif -%}
+    {% endfor -%}
+    {% set _totalDialogue = length(_dialogueEvents) -%}
+    {% if _totalDialogue == 0 -%}
+    - (No recent spoken lines)
+    {% else -%}
+        {% set _dIdx = 0 -%}
+        {% for ev in _dialogueEvents -%}
+            {% if _dIdx + 6 >= _totalDialogue -%}
+                {% if ev.type == "direct_narration" or ev.type == "gamemaster_dialogue" -%}
+    - *{{ format_event(ev, "compact") }}*
+                {% else -%}
+    - {{ get_name(ev.originatingActor) }}{% if isValidActor(ev.targetActor) %} to {{ get_name(ev.targetActor) }}{% endif %}: {{ format_event(ev, "compact") }}
+                {% endif -%}
+            {% endif -%}
+            {% set _dIdx = _dIdx + 1 -%}
+        {% endfor -%}
+    {% endif -%}
+    {% if requestorUUID != 0 -%}
+        {% set _reqFilter = append([], requestorUUID) -%}
+        {% set reqEvents = get_recent_events(20, _reqFilter) -%}
+        {% set _thoughtEvents = [] -%}
+        {% for ev in reqEvents -%}
+            {% if ev.type == "npc_thoughts" and ev.originatingActor == requestorUUID -%}
+                {% set _tText = format_event(ev, "compact") -%}
+                {% if _tText != "" -%}
+                    {% set _thoughtEvents = append(_thoughtEvents, ev) -%}
+                {% endif -%}
+            {% endif -%}
+        {% endfor -%}
+        {% set _totalThoughts = length(_thoughtEvents) -%}
+        {% if _totalThoughts > 0 %}
+    {{ requestorName }}'s latest inner thoughts:
+            {% set _tIdx = 0 -%}
+            {% for ev in _thoughtEvents -%}
+                {% if _tIdx + 2 >= _totalThoughts -%}
+    - {{ format_event(ev, "compact") }}
+                {% endif -%}
+                {% set _tIdx = _tIdx + 1 -%}
+            {% endfor -%}
+        {% endif -%}
+    {% endif -%}
+[ end state ]
+
+[ question scene choice ]
+    {% if currentSceneDescription != "" -%}
+    Select the NEW animation candidate that {{ actorNames }} are TRANSITIONING INTO NEXT (replacing `Previous animation`), driven by `Requested next animation / goal` and the latest lines and thoughts in `recent_dialogue`.
+    - Apply ONLY the changes requested in `Requested next animation / goal` and the latest dialogue: when they ask to change facing, posture, or sexual act, reject candidates that keep the old one; when they do NOT ask to change facing or sexual act, preserve the current facing direction and sexual act instead of flipping orientation or adding unmentioned sexual acts just to differ from `Previous animation`.
+    - Prioritize exact facing direction, body posture, sexual act, and who performs each action on whom over incidental details.
+    - Honor `Mode` and `intent` without jumping ahead to unmentioned acts or downgrading an explicitly requested sexual act to a non-sexual embrace or kiss.
+    {% else -%}
+    Select the single animation candidate that best matches what {{ actorNames }} are physically starting right now based on `Requested next animation / goal`, `recent_dialogue`, and `scene_setup`.
+    - Prioritize the exact physical act, intimate contact, and facing direction described or requested in `recent_dialogue` and `Requested next animation / goal` over incidental pose details.
+    - Match body posture, orientation, and who is performing each action on whom.
+    - Honor `Mode` and `intent` without jumping ahead to unmentioned acts or downgrading an explicitly described sexual act to a non-sexual embrace or kiss.
+    {% endif -%}
+    [ criteria ]
+        {% for c in candidatesList -%}
+            {{ c.key }}: {{ c.desc }}
+        {% endfor -%}
+    [ end criteria ]
+[ end question ]

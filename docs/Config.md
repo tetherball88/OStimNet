@@ -28,7 +28,15 @@ OStim can fire multiple speed change events in a row. OStimNet waits this long b
 
 ### Game Master LLM variant (default: `gamemaster_evaluation`)
 
-Which AI profile the Game Master uses when it decides how to advance a scene. The default (`gamemaster_evaluation`) is tuned for scene decisions. Only change this if you have a specific reason — for example, using a lighter model for performance. Keep in mind it requires capable models of processing complex prompts.
+Which AI profile the Game Master uses when running chat-based evaluations. The default (`gamemaster_evaluation`) is tuned for scene decisions. Only change this if you have a specific reason — for example, using a lighter model for performance. Keep in mind it requires capable models of processing complex prompts.
+
+### RAG scene query LLM variant (default: `meta`)
+
+Which LLM variant generates concise natural-language search queries for semantic RAG animation matching. `meta` is recommended for 1–2 actor scenes; for 3+ actor group scenes, `meta` automatically promotes to the Fast LLM variant (e.g. `gamemaster_evaluation`) so SkyrimNet's 100-token `meta` cap never truncates multi-actor queries.
+
+### Use Jev Decisions for evaluations (default: on)
+
+When enabled, OStimNet uses SkyrimNet's fast typed Decisions API (Jev) and templates under `prompts/decisions/` for scene evaluations and Stage-2 RAG candidate reranking, with automatic fallback when no decisions route is configured.
 
 ### Nearby actors scan radius (default: 2000 units)
 
@@ -36,11 +44,7 @@ When an NPC considers starting a scene, OStimNet scans for potential partners wi
 
 ### Proximity pause radius (default: 200 units)
 
-With OstimNet you have 2 ways to advance npc scenes. Vanilla OStim auto-mode, where scenes changes on timer. Another one is scheduled [AI Scene Advancement](#ai-scene-advancement). There is certain situations when player want to engage with npc scene and not to be interrupted by automatic scene advancement. This setting allows you to pause automatic scene advancement when player is within certain distance from any npc in the scene. Set it to 0 to never pause scenes. 1 game unit ≈ 14.3 mm. Default 200 ≈ 2.8 m.
-
-### Enable thread phases (default: on)
-
-When enabled, sexual scenes progress gradually through phases (undressing → foreplay → oral → sex). Each intent has its own phase sequence — romantic starts with undressing, lustful skips to foreplay, dom/aggressive go straight to sex. When disabled, scene selection uses the original random behaviour.
+With OStimNet you have 2 ways to advance npc scenes. Vanilla OStim auto-mode, where scenes change on a timer, or scheduled [AI Scene Advancement](#ai-scene-advancement). This setting pauses automatic scene advancement when the player is within a certain distance from any NPC in the scene so you can engage without being interrupted. Set it to 0 to never pause scenes. 1 game unit ≈ 14.3 mm. Default 200 ≈ 2.8 m.
 
 ---
 
@@ -90,7 +94,7 @@ Turns off all NPC scene commentary. It is permanent setting carried over between
 
 ### Internal climax prompt cue (default: on)
 
-When enabled, includes a reminder in ongoing sexual scene prompts that sex and finishing inside can lead to pregnancy and having children, with distinct behavioral guidance for male (fathering/impregnating) and female (conceiving/becoming pregnant) participants.
+When enabled, includes a conception & pregnancy awareness reminder during active vaginal intercourse scenes, with distinct behavioral guidance for male (fathering/impregnating) and female (conceiving/becoming pregnant) participants. Automatically omitted during non-vaginal acts (foreplay, handjobs, oral, anal, solo).
 
 ---
 
@@ -237,7 +241,7 @@ Should scans fire in locations that do not match any recognized type or have no 
 
 ## AI Scene Advancement
 
-Normally, scene changes with OStim auto-mode on scheduled timer. With OStimNet it can be also controlled by an NPC takes the [ChangeSexScenePosition](Actions.md#changesexsceneposition) action. AI Scene Advancement is an alternative: OStimNet advances the scene automatically on a timer, without waiting for the LLM to decide to take an action. It disables OStim's auto-mode. The Game Master picks a new position and activity every N seconds.
+Normally, OStim auto-mode changes scenes on a timer, or an NPC triggers [ChangeSexScene](Actions.md#changesexscene) from dialogue. AI Scene Advancement is an alternative: OStimNet disables OStim's random auto-mode and semantically selects the next animation via RAG every N seconds based on the ongoing scene, intent, and recent dialogue.
 
 ### Player thread (default: off)
 
@@ -257,11 +261,11 @@ How many seconds between each automatic advancement. The default of 60 seconds g
 
 ### Enable undressing(player thread) (default: on)
 
-Enable undressing phase in player thread.
+Enable dedicated undressing sequence before sexual contact in player threads.
 
 ### Enable undressing(npc thread) (default: on)
 
-Enable undressing phase in npc thread.
+Enable dedicated undressing sequence before sexual contact in NPC threads.
 
 ### Undressing approach(player thread) (default: OStim)
 

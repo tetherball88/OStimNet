@@ -105,18 +105,11 @@ Eligibility: Only characters listed under Available NPCs or the player may be se
 ## Scene Details
 Only complete this if the scene passed evaluation above.
 
-### Sexual Position — choose from:
-{{ ostimnet_available_positions(player.UUID) }}
-
-Match to intent, actors, and situation. Choose what fits best for these characters in this place.
-
-**Activities** — one keyword if appropriate, otherwise "":
-Available: {{ ostimnet_available_sexual_actions(player.UUID) }}
-
-{{ render_template("ostimnet_intents\\ostimnet_intents_preferences") }}
-
 ### Furniture — choose from:
 {{ render_template("helpers\\ostimnet_furniture_bit") }}
+
+### Undressing Sequence (`undress`)
+Set `"undress": true` only for a 2-participant encounter on `"floor"` when an unhurried, sensual, or deliberate undressing buildup fits naturally; otherwise set `false`.
 ---
 
 ## Output
@@ -138,9 +131,8 @@ If a scene exists:
     "intent": "chosen intent keyword",
     "mainActors": ["Display names"],
     "secondaryActors": ["Display names"],
-    "sexualPosition": "position from available list",
-    "sexualActivity": "single activity keyword or empty string",
-    "furniture": "exact furniture type from available list"
+    "furniture": "exact furniture type from available list",
+    "undress": false
   }
 }
 {% endraw %}

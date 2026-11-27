@@ -87,7 +87,7 @@ Function StartCareSceneExecute(Actor akActor, Actor participant1, string activit
     ; since player confirmation already happened in the modal.
     ; Transactional scenes still run evaluation to assign recipient (main) vs provider (secondary) roles.
     if(secondary == player && intent != "transactional")
-        TTON_OStimIntegration.StartOStimCaring(main, secondary, activity, intent)
+        TTON_OStimIntegration.StartOStimCaring(main, secondary, activity, intent, none, none, reasoning)
     else
         Debug.Notification("Finalizing care scene details before starting the scene...")
         string evalId = "eval_" + Utility.RandomInt(0, 999999)
@@ -185,66 +185,48 @@ Function StartSexActionExecute(Actor akActor, Actor participant1, Actor particip
 EndFunction
 
 ;==========================================================================
-; Change Position Action
-; This action allows NPCs to change their current sexual activity or position
+; Change Scene Action (RAG)
+; This action allows NPCs to transition to a new sexual scene/pose matching dialogue
 ;==========================================================================
 
-
-; Changes the sexual position or activity in an ongoing encounter
-; @param akActor The actor requesting the position change
-; @param contextJson The context data in JSON format
-; @param paramsJson The parameters containing the new position type
-; @returns True if the position was successfully changed
-Function ChangeSexScenePositionExecute(Actor akActor, Actor initiator, string activity, string sexualPosition, string reasoning)
-    if(sexualPosition == "" && activity == "")
-        TTON_Debug.warn("No parameters provided for ChangeSexScenePosition action.")
-        return
+Function ChangeSexSceneRagExecute(Actor akActor, Actor initiator, string reasoning)
+    if(!initiator)
+        initiator = akActor
     endif
 
     int ThreadID = OActor.GetSceneID(initiator)
-
-    if(OStimNet.GetThreadPhase(ThreadID) == "undressing")
-        TTON_Debug.warn("ChangeSexScenePosition action: cannot change position during undressing.")
+    if(ThreadID == -1)
+        TTON_Debug.warn("ChangeSexScene action: initiator is not in an active OStim thread.")
         return
     endif
 
-    if(sexualPosition != "")
-        sexualPosition = OStimNet.GetSexualPositionFromTags(PapyrusUtil.StringSplit(sexualPosition, ","))
-    endif
-
-    if(activity != "" && sexualPosition != "")
-        string actionBlacklist = OStimNet.GetActionBlacklistForActivity(activity)
-        if(actionBlacklist != "" && actionBlacklist != "intercourse" && sexualPosition != "standing")
-            TTON_Debug.debug("ChangeSexScenePosition: clearing non-applicable position '" + sexualPosition + "' for foreplay activity '" + activity + "'.")
-            sexualPosition = ""
-        elseif(actionBlacklist == "intercourse" && sexualPosition != "sixtynine" && sexualPosition != "facesitting" && sexualPosition != "standing" && sexualPosition != "lap" && sexualPosition != "spooning")
-            TTON_Debug.debug("ChangeSexScenePosition: clearing non-applicable position '" + sexualPosition + "' for oral activity '" + activity + "'.")
-            sexualPosition = ""
-        endif
+    if(OStimNet.IsThreadUndressing(ThreadID) || StorageUtil.IntListHas(none, "TTONUndressing_ActiveThreads", ThreadID))
+        TTON_Debug.warn("ChangeSexScene action: cannot change scene during undressing.")
+        return
     endif
 
     int cooldownResult = OStimNet.CheckAndSetActionCooldown("ChangeSexScenePosition", OActorUtil.ToArray(initiator))
     if(cooldownResult == 1)
-        TTON_Debug.warn("Action ChangeSexScenePosition is on cooldown for " + TTON_Utils.GetActorName(akActor) + ".")
+        TTON_Debug.warn("Action ChangeSexScene is on cooldown for " + TTON_Utils.GetActorName(initiator) + ".")
         return
     endif
 
-    Actor[] allActors = OThread.GetActors(OActor.GetSceneID(initiator))
+    Actor[] allActors = OThread.GetActors(ThreadID)
     Actor[] secondaryActors = PapyrusUtil.RemoveActor(allActors, initiator)
-    string json = "{ \"activity\": \"" + activity + "\", \"isSexual\": true, \"positions\": \"" + sexualPosition + "\" }"
+    string json = "{ \"isSexual\": true }"
     int result = OStimNet.ShowConfirmationModal("ChangeSexScenePosition", OActorUtil.ToArray(initiator), secondaryActors, json)
 
     if(result == -1)
-        TTON_Debug.warn("Failed to show confirmation modal for ChangeSexScenePosition action.")
+        TTON_Debug.warn("Failed to show confirmation modal for ChangeSexScene action.")
         return
     endif
 
     if(result == 1 || result == 2)
-        TTON_Debug.warn("Player declined ChangeSexScenePosition action.")
+        TTON_Debug.warn("Player declined ChangeSexScene action.")
         return
     endif
 
-    TTON_OStimIntegration.OStimChangeScene(akActor, activity, sexualPosition, OStimNet.GetThreadIntent(OActor.GetSceneID(akActor)))
+    TTON_OStimIntegration.OStimChangeScene(akActor, OStimNet.GetThreadIntent(ThreadID), initiator, reasoning)
 EndFunction
 
 ;==========================================================================
@@ -267,7 +249,7 @@ Function ChangeSexSceneIntentExecute(Actor akActor, Actor initiator, string inte
 
     int ThreadID = OActor.GetSceneID(initiator)
 
-    if(OStimNet.GetThreadPhase(ThreadID) == "undressing")
+    if(OStimNet.IsThreadUndressing(ThreadID))
         TTON_Debug.warn("ChangeSexSceneIntent action: cannot change intent during undressing.")
         return
     endif
@@ -303,7 +285,7 @@ Function ChangeSexSceneIntentExecute(Actor akActor, Actor initiator, string inte
         TTON_Debug.warn("Player declined ChangeSexSceneIntent action.")
         return
     endif
-    TTON_OStimIntegration.OStimChangeIntent(akActor, intent, OActorUtil.ToArray(initiator))
+    TTON_OStimIntegration.OStimChangeIntent(akActor, intent, OActorUtil.ToArray(initiator), reasoning)
 EndFunction
 
 ;==========================================================================
@@ -328,7 +310,7 @@ Bool Function InviteToYourSexExecute(Actor akActor, Actor participant1, Actor pa
         return false
     endif
 
-    if(OStimNet.GetThreadPhase(ThreadID) == "undressing")
+    if(OStimNet.IsThreadUndressing(ThreadID))
         TTON_Debug.warn("InviteToYourSex action: cannot invite others during undressing.")
         return false
     endif
@@ -438,7 +420,7 @@ Bool Function JoinOngoingSexActionExecute(Actor akActor, Actor participant1, str
         return false
     endif
 
-    if(OStimNet.GetThreadPhase(ThreadID) == "undressing")
+    if(OStimNet.IsThreadUndressing(ThreadID))
         TTON_Debug.warn("JoinOngoingSex action: cannot join during undressing.")
         return false
     endif

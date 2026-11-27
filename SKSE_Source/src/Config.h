@@ -23,14 +23,15 @@ struct Config {
     // Settings
     // -------------------------------------------------------------------------
 
-    /// When true, OStimNet tracks sexual encounter phases (undressing → foreplay → oral → sex).
-    /// Phase lists are hardcoded per intent; intents like dom/aggressive always start at sex.
-    /// When false, scenes use the original random selection behaviour.
-    bool EnableThreadPhases() const;
-
     /// When true, scene descriptions from custom node YAML files are used.
     /// When false, only auto-generated descriptions are produced.
     bool UseCustomDescriptions() const;
+
+    /// When true, automated scene selection allows Spawned Furniture prop scenes (default false).
+    bool AllowSpawnedFurniture() const;
+
+    /// When true, scene selection enforces intent compatibility blacklists.
+    bool OstimScenesIntentRule() const;
 
     /// When true, ostimnet_scene_change only fires for the nearest thread to the player.
     /// If the player is in a thread, that thread always takes priority.
@@ -122,6 +123,24 @@ struct Config {
     std::string PulloutProhibitedIntents() const;
 
     // -------------------------------------------------------------------------
+    // Afterglow (Post-Climax Transition)
+    // -------------------------------------------------------------------------
+
+    bool AfterglowEnabled() const;
+    bool AfterglowOnMaleClimax() const;
+    bool AfterglowOnFemaleClimax() const;
+    bool AfterglowOnPlayerClimax() const;
+    bool AfterglowOnAllClimax() const;
+    bool AfterglowConfirmPlayerThread() const;
+    int  AfterglowDelaySeconds() const;
+    int  AfterglowNpcDurationSeconds() const;
+    bool AfterglowAllowRomantic() const;
+    bool AfterglowAllowLustful() const;
+    bool AfterglowAllowTransactional() const;
+    bool AfterglowAllowDom() const;
+    bool AfterglowAllowAggressive() const;
+
+    // -------------------------------------------------------------------------
     // Controls
     // -------------------------------------------------------------------------
 
@@ -144,7 +163,7 @@ struct Config {
     /// Clears the session-level mute override so IsMuted() falls back to the config value.
     void ResetMuteOverride();
 
-    /// Initialises m_muteOverride from the config value. Call on every game/new-game load.
+    /// Clears any session mute override and applies config defaults (log level, etc.). Call on every game/new-game load.
     void InitFromConfig();
 
     /// Reads tton.settings.logLevel from config and applies it to the spdlog default logger.
@@ -205,6 +224,9 @@ struct Config {
 
     /// SkyrimNet fast LLM variant used for plain-text scene transition diffs and encounter summaries.
     std::string FastLlmVariant() const;
+
+    /// SkyrimNet LLM variant used to generate semantic RAG scene search queries (defaults to "meta").
+    std::string RagQueryLlmVariant() const;
 
     /// When true, OStimNet uses SkyrimNet's typed Jev Decisions API (prompts/decisions/*)
     /// for evaluations instead of regular Game Master chat prompts, with automatic fallback.

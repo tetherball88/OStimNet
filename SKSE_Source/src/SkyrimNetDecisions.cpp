@@ -79,78 +79,6 @@ bool IsPlayerFormID(RE::FormID fid) {
     return player && player->GetFormID() == fid;
 }
 
-// Parses a JSON array of position IDs (from ONavGetAllPositions / ONavGetThreadPositions /
-// ONavGetSetupPositions) into the structured array for Jev `[ criteria ]`:
-// [{"id": "missionary", "desc": "missionary position"}, ...]
-nlohmann::json ParsePositionsJsonToArray(const char* raw) {
-    auto arr = nlohmann::json::array();
-    if (!raw || raw[0] == '\0') return arr;
-
-    try {
-        auto j = nlohmann::json::parse(raw, nullptr, /*allow_exceptions=*/false);
-        if (j.is_discarded() || !j.is_array()) return arr;
-
-        const auto& displayNames = OStimNavigatorAPI::GetPositionDisplayNameMap();
-        std::unordered_set<std::string> seen;
-
-        for (const auto& item : j) {
-            if (!item.is_string()) continue;
-            std::string id = SanitizeKey(item.get<std::string>());
-            if (id.empty() || id == "any" || id == "none") continue;
-            if (!seen.insert(id).second) continue;
-
-            std::string desc = id + " position";
-            auto it = displayNames.find(id);
-            if (it != displayNames.end() && !it->second.empty()) {
-                std::string rawDesc = it->second;
-                if (rawDesc.size() >= 2 && rawDesc.front() == '(' && rawDesc.back() == ')') {
-                    rawDesc = rawDesc.substr(1, rawDesc.size() - 2);
-                }
-                desc = SanitizeSingleLine(id + " — " + rawDesc, id + " position");
-            }
-
-            nlohmann::json entry;
-            entry["id"]   = id;
-            entry["desc"] = desc;
-            arr.push_back(std::move(entry));
-
-            // Jev choice criteria limit is 255 (reserve 1 for "any").
-            if (arr.size() >= 250) break;
-        }
-    } catch (...) {}
-
-    return arr;
-}
-
-// Builds the structured array of available positions for Jev `[ criteria ]`:
-// [{"id": "missionary", "desc": "missionary position"}, ...]
-// When threadID >= 0, returns only positions compatible with that active OStim thread.
-nlohmann::json BuildPositionsArrayJson(int threadID = -1) {
-    const char* raw = nullptr;
-    if (threadID >= 0 && ONavGetThreadPositions) {
-        raw = ONavGetThreadPositions(static_cast<uint32_t>(threadID));
-    } else if (ONavGetAllPositions) {
-        raw = ONavGetAllPositions();
-    }
-    return ParsePositionsJsonToArray(raw);
-}
-
-// Builds the structured array of available intercourse positions for a pre-start actor + furniture setup.
-nlohmann::json BuildSetupPositionsArrayJson(
-    const std::vector<uint32_t>& actorFormIDs,
-    const std::string& furnitureType) {
-    const char* raw = nullptr;
-    if (!actorFormIDs.empty() && ONavGetSetupPositions) {
-        raw = ONavGetSetupPositions(
-            actorFormIDs.data(),
-            static_cast<uint32_t>(actorFormIDs.size()),
-            furnitureType.c_str());
-    } else if (ONavGetAllPositions) {
-        raw = ONavGetAllPositions();
-    }
-    return ParsePositionsJsonToArray(raw);
-}
-
 bool IsExcludedClimaxAction(const std::string& id) {
     for (const char* p : {"cumon", "3pp_", "ejaculation_on", "facial"}) {
         if (id.rfind(p, 0) == 0) return true;
@@ -203,22 +131,6 @@ nlohmann::json BuildSetupActivitiesArrayJson(
             static_cast<uint32_t>(actorFormIDs.size()),
             furnitureType.c_str(),
             phaseOrTag.c_str());
-    } else if (ONavGetAllActions) {
-        const char* fallbackTag = (phaseOrTag == "oral") ? "oral"
-            : (phaseOrTag == "sex" || phaseOrTag == "intercourse") ? "intercourse"
-            : "sexual";
-        raw = ONavGetAllActions(fallbackTag);
-    }
-    return ParseActivitiesJsonToArray(raw);
-}
-
-// Builds the structured array of available OStim activities for an active OStim thread.
-nlohmann::json BuildThreadActivitiesArrayJson(
-    int threadID,
-    const std::string& phaseOrTag = "sexual") {
-    const char* raw = nullptr;
-    if (threadID >= 0 && ONavGetThreadActions) {
-        raw = ONavGetThreadActions(static_cast<uint32_t>(threadID), phaseOrTag.c_str());
     } else if (ONavGetAllActions) {
         const char* fallbackTag = (phaseOrTag == "oral") ? "oral"
             : (phaseOrTag == "sex" || phaseOrTag == "intercourse") ? "intercourse"
@@ -357,44 +269,6 @@ bool GetNoulAnswer(
     double p = q["noul"].get<double>();
     if (outProb) *outProb = p;
     return p >= 0.5;
-}
-
-std::string NormalizeActivityChoice(const std::string& choice) {
-    std::string key = SanitizeKey(choice);
-    std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) {
-        return static_cast<char>(std::tolower(c));
-    });
-    if (key.empty() || key == "generic" || key == "hold" || key == "none" || key == "any") {
-        return "";
-    }
-    return key;
-}
-
-std::string NormalizePositionChoice(const std::string& choice) {
-    if (choice.empty() || choice == "any" || choice == "none") return "";
-    std::string resolved;
-    if (OStimNavigatorAPI::ResolvePosition(choice, resolved)) return resolved;
-    return choice;
-}
-
-// Extracts a choice answer when multiple options were presented, or automatically
-// picks the lone option's ID when the prompt omitted the question due to having <= 1 option.
-std::string ResolveChoiceOrSingle(
-    const nlohmann::json& ctx,
-    const char* listKey,
-    const nlohmann::json& answers,
-    const char* questionKey,
-    const char* defaultVal,
-    bool forceAskWhenSingle = false) {
-    if (!ctx.contains(listKey) || !ctx[listKey].is_array()) return defaultVal;
-    const auto& items = ctx[listKey];
-    if (items.size() > 1 || (forceAskWhenSingle && items.size() == 1)) {
-        return GetChoiceAnswer(answers, questionKey, defaultVal);
-    }
-    if (items.size() == 1 && items[0].is_object()) {
-        return items[0].value("id", "");
-    }
-    return defaultVal;
 }
 
 struct ActorRoleScore {
@@ -537,95 +411,61 @@ bool IsMaleFemalePair(const std::vector<uint32_t>& participantFIDs) {
     return hasMale && hasFemale;
 }
 
-struct ResolvedPreStartPhaseSetup {
-    std::string    furniture;
-    std::string    openingPhaseStr;
-    nlohmann::json activitiesJson    = nlohmann::json::array();
-    nlohmann::json positionsJson     = nlohmann::json::array();
-    nlohmann::json sexActivitiesJson = nlohmann::json::array();
-};
+bool IsActorWearingBodyOrPelvisClothes(RE::Actor* actor) {
+    if (!actor) return false;
+    static constexpr std::uint32_t kBodyPelvisSlots[] = {
+        0x00000004u,  // body / cuirass (slot 32)
+        0x00010000u,  // chest primary (slot 46)
+        0x04000000u,  // chest secondary (slot 56)
+        0x00080000u,  // pelvis primary (slot 49)
+        0x00400000u,  // pelvis secondary (slot 52)
+        0x00800000u,  // leg primary / pants (slot 53)
+        0x01000000u   // leg secondary (slot 54)
+    };
+    for (std::uint32_t bit : kBodyPelvisSlots) {
+        auto slot = static_cast<RE::BGSBipedObjectForm::BipedObjectSlot>(bit);
+        if (actor->GetWornArmor(slot) != nullptr) {
+            return true;
+        }
+    }
+    return false;
+}
 
-// Resolves pre-start opening phase, phase-filtered activities, positions, and furniture fallback
-// for a concrete participant list and requested furniture type.
-ResolvedPreStartPhaseSetup ResolvePreStartPhaseAndSetup(
-    OStimNavigatorAPI::Intent intentEnum,
-    size_t actorCount,
+bool CanAskUndressForActors(
+    const std::vector<uint32_t>& participantFIDs,
     bool hasPlayer,
+    const std::string& furniture) {
+    if (!furniture.empty() && furniture != "floor" && furniture != "none") return false;
+    const bool undressCfg = hasPlayer
+        ? OStimNet::Config::GetSingleton().EnableUndressingPlayer()
+        : OStimNet::Config::GetSingleton().EnableUndressingNpc();
+    if (!undressCfg) return false;
+    if (!IsMaleFemalePair(participantFIDs)) return false;
+    for (uint32_t fid : participantFIDs) {
+        if (IsActorWearingBodyOrPelvisClothes(RE::TESForm::LookupByID<RE::Actor>(fid))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Validates that the requested furniture has at least one compatible sexual scene for these
+// participants; otherwise falls back to "floor".
+std::string ResolvePreStartFurniture(
+    size_t actorCount,
     const std::string& requestedFurniture,
     const std::vector<uint32_t>& participantFIDs) {
-    auto populateForFurniture = [&](const std::string& furn) -> ResolvedPreStartPhaseSetup {
-        ResolvedPreStartPhaseSetup out;
-        out.furniture = furn;
-
-        std::optional<OStimNet::SexualPhase> openingPhase = OStimNet::ResolvePreStartOpeningPhase(
-            intentEnum, actorCount, hasPlayer, furn);
-
-        // Undressing sequences in TTON_Undress require a 2-actor male+female pair.
-        if (openingPhase.has_value() &&
-            *openingPhase == OStimNet::SexualPhase::Undressing &&
-            !IsMaleFemalePair(participantFIDs)) {
-            openingPhase = OStimNet::GetNextPhase(intentEnum, OStimNet::SexualPhase::Undressing);
-        }
-
-        if (!openingPhase.has_value()) {
-            out.openingPhaseStr   = "";
-            out.activitiesJson    = BuildSetupActivitiesArrayJson(participantFIDs, furn, "sexual");
-            out.sexActivitiesJson = BuildSetupActivitiesArrayJson(participantFIDs, furn, "sex");
-            bool hasSexPhaseActions = !out.sexActivitiesJson.empty() ||
-                                      (!ONavGetSetupActions && !ONavGetAllActions);
-            if (hasSexPhaseActions) {
-                out.positionsJson = BuildSetupPositionsArrayJson(participantFIDs, furn);
-            }
-        } else if (*openingPhase == OStimNet::SexualPhase::Undressing) {
-            out.openingPhaseStr = "undressing";
-        } else {
-            const auto& phaseList = OStimNet::IntentToPhaseList(intentEnum);
-            OStimNet::SexualPhase effectivePhase = *openingPhase;
-            bool foundStart = false;
-            for (size_t idx = 0; idx < phaseList.size(); ++idx) {
-                if (phaseList[idx] == *openingPhase) foundStart = true;
-                if (!foundStart) continue;
-                effectivePhase     = phaseList[idx];
-                out.activitiesJson = BuildSetupActivitiesArrayJson(
-                    participantFIDs, furn, OStimNet::SexualPhaseToName(effectivePhase));
-                if (!out.activitiesJson.empty()) break;
-            }
-
-            if (!out.activitiesJson.empty()) {
-                out.openingPhaseStr = OStimNet::SexualPhaseToName(effectivePhase);
-                if (effectivePhase == OStimNet::SexualPhase::Sex) {
-                    out.positionsJson = BuildSetupPositionsArrayJson(participantFIDs, furn);
-                }
-            } else {
-                // Zero scenes across the intent's phase list on this furniture (e.g. Dom/Aggressive
-                // when participants have no rank-3 scenes): fall back to any "sexual" actions on this
-                // furniture and leave positionsJson empty so non-intercourse positions are not offered.
-                out.activitiesJson = BuildSetupActivitiesArrayJson(participantFIDs, furn, "sexual");
-                if (!out.activitiesJson.empty()) {
-                    out.openingPhaseStr   = "";
-                    out.sexActivitiesJson = BuildSetupActivitiesArrayJson(participantFIDs, furn, "sex");
-                } else {
-                    out.openingPhaseStr = OStimNet::SexualPhaseToName(effectivePhase);
-                }
-            }
-        }
-        return out;
-    };
-
-    ResolvedPreStartPhaseSetup result = populateForFurniture(requestedFurniture);
     if (!requestedFurniture.empty() &&
         requestedFurniture != "floor" &&
         requestedFurniture != "none" &&
-        result.openingPhaseStr != "undressing" &&
-        result.activitiesJson.empty()) {
-        if (!BuildSetupActivitiesArrayJson(participantFIDs, "floor", "sexual").empty()) {
-            SKSE::log::info(
-                "SkyrimNetDecisions: furniture '{}' has 0 compatible scenes for {} participant(s); falling back to 'floor'",
-                requestedFurniture, actorCount);
-            return populateForFurniture("floor");
-        }
+        BuildSetupActivitiesArrayJson(participantFIDs, requestedFurniture, "sexual").empty() &&
+        !BuildSetupActivitiesArrayJson(participantFIDs, "floor", "sexual").empty()) {
+        SKSE::log::info(
+            "SkyrimNetDecisions: furniture '{}' has 0 compatible scenes for {} participant(s); falling back to 'floor'",
+            requestedFurniture, actorCount);
+        return "floor";
     }
-    return result;
+    return requestedFurniture;
 }
 
 }  // namespace
@@ -858,31 +698,22 @@ bool EvaluatePreStartSexualScene(
             [snaps, participantFIDs, hasPlayer, preStartCombos, originalParticipants, evalId,
              resolvedIntent = std::move(resolvedIntent), resolvedFurniture = std::move(resolvedFurniture),
              baseCtx, templateName, fallbackToChat]() mutable {
-                OStimNavigatorAPI::Intent intentEnum = OStimNavigatorAPI::IntentFromString(resolvedIntent);
-                auto phaseSetup = ResolvePreStartPhaseAndSetup(
-                    intentEnum, snaps.size(), hasPlayer, resolvedFurniture, participantFIDs);
-                resolvedFurniture                  = phaseSetup.furniture;
-                std::string openingPhaseStr        = std::move(phaseSetup.openingPhaseStr);
-                nlohmann::json activitiesJson      = std::move(phaseSetup.activitiesJson);
-                nlohmann::json positionsJson       = std::move(phaseSetup.positionsJson);
-                nlohmann::json sexActivitiesJson   = std::move(phaseSetup.sexActivitiesJson);
+                resolvedFurniture     = ResolvePreStartFurniture(snaps.size(), resolvedFurniture, participantFIDs);
+                const bool askUndress = CanAskUndressForActors(participantFIDs, hasPlayer, resolvedFurniture);
 
-                SKSE::log::info("SkyrimNetDecisions::EvaluatePreStartSexualScene Step 1 resolved intent='{}', furniture='{}', openingPhase='{}', activities={}, positions={}, queuing Step 2",
-                                resolvedIntent, resolvedFurniture, openingPhaseStr, activitiesJson.size(), positionsJson.size());
+                SKSE::log::info("SkyrimNetDecisions::EvaluatePreStartSexualScene Step 1 resolved intent='{}', furniture='{}', askUndress={}, queuing Step 2",
+                                resolvedIntent, resolvedFurniture, askUndress);
 
-                nlohmann::json step2Ctx  = baseCtx;
-                step2Ctx["step"]          = 2;
-                step2Ctx["intent"]        = resolvedIntent;
-                step2Ctx["furniture"]     = resolvedFurniture;
-                step2Ctx["openingPhase"]  = openingPhaseStr;
-                step2Ctx["activities"]    = std::move(activitiesJson);
-                step2Ctx["positions"]     = std::move(positionsJson);
-                step2Ctx["sexActivities"] = std::move(sexActivitiesJson);
+                nlohmann::json step2Ctx = baseCtx;
+                step2Ctx["step"]        = 2;
+                step2Ctx["intent"]      = resolvedIntent;
+                step2Ctx["furniture"]   = resolvedFurniture;
+                step2Ctx["askUndress"]  = askUndress;
                 std::string step2ContextJson = step2Ctx.dump();
 
                 auto step2CallbackHolder = std::make_shared<std::function<void(const char*, const char*, int)>>();
                 *step2CallbackHolder = [step2CallbackHolder, snaps, preStartCombos, originalParticipants,
-                                        resolvedIntent, resolvedFurniture, openingPhaseStr, step2Ctx, evalId, step2ContextJson, templateName, fallbackToChat](
+                                        resolvedIntent, resolvedFurniture, askUndress, step2Ctx, evalId, step2ContextJson, templateName, fallbackToChat](
                                            const char* step2Answer, const char* step2ResultJson, int step2Success) {
                     SKSE::log::info("SkyrimNetDecisions::EvaluatePreStartSexualScene Step 2 callback: success={}, firstAnswer='{}'",
                                     step2Success, step2Answer ? step2Answer : "");
@@ -978,40 +809,31 @@ bool EvaluatePreStartSexualScene(
 
                     nlohmann::json mainArr      = nlohmann::json::array();
                     nlohmann::json secondaryArr = nlohmann::json::array();
-                    for (uint32_t fid : selectedCombo->mainFormIDs)      mainArr.push_back(fid);
-                    for (uint32_t fid : selectedCombo->secondaryFormIDs) secondaryArr.push_back(fid);
-
-                    std::string rawAct  = ResolveChoiceOrSingle(step2Ctx, "activities", answers2, "activity", "any");
-                    std::string rawPos  = ResolveChoiceOrSingle(step2Ctx, "positions", answers2, "position", "any");
-                    std::string normAct = NormalizeActivityChoice(rawAct);
-                    std::string normPos = NormalizePositionChoice(rawPos);
-
-                    // When phases are disabled, if the AI selected a non-intercourse activity (e.g. foreplay or oral),
-                    // ignore the selected intercourse position.
-                    if (openingPhaseStr.empty() && !normAct.empty() && !normPos.empty() &&
-                        step2Ctx.contains("sexActivities") && step2Ctx["sexActivities"].is_array()) {
-                        bool isSexAct = false;
-                        for (const auto& item : step2Ctx["sexActivities"]) {
-                            if (item.is_object() && item.value("id", "") == normAct) {
-                                isSexAct = true;
-                                break;
-                            }
-                        }
-                        if (!isSexAct) {
-                            normPos.clear();
-                        }
+                    std::vector<uint32_t> willingFIDs;
+                    willingFIDs.reserve(selectedCombo->mainFormIDs.size() + selectedCombo->secondaryFormIDs.size());
+                    for (uint32_t fid : selectedCombo->mainFormIDs) {
+                        mainArr.push_back(fid);
+                        willingFIDs.push_back(fid);
                     }
+                    for (uint32_t fid : selectedCombo->secondaryFormIDs) {
+                        secondaryArr.push_back(fid);
+                        willingFIDs.push_back(fid);
+                    }
+
+                    const bool doUndress = askUndress &&
+                                           IsMaleFemalePair(willingFIDs) &&
+                                           GetNoulAnswer(answers2, "undress", false);
 
                     nlohmann::json result;
                     result["originalParticipants"] = originalParticipants;
                     result["intent"]               = resolvedIntent;
                     result["furniture"]            = (resolvedFurniture == "floor") ? "" : resolvedFurniture;
                     result["evalId"]               = evalId;
-                    result["sexualPosition"]       = normPos;
-                    result["sexualActivities"]     = normAct;
+                    result["undressMode"]          = doUndress ? "true" : "false";
                     result["main"]                 = std::move(mainArr);
                     result["secondary"]            = std::move(secondaryArr);
                     result["excluded"]             = excluded;
+                    result["reason"]               = step2Ctx.value("reason", "");
 
                     bool actorsExcluded = (willingCount < snaps.size());
                     std::string outStr  = result.dump();
@@ -1022,9 +844,7 @@ bool EvaluatePreStartSexualScene(
                     OStimNet::FireModEvent("ostimnet_sexual_evaluation_finished", outStr.c_str(), numArg);
                 };
 
-                bool hasStep2Questions = (preStartCombos.size() > 1) ||
-                                         (step2Ctx["activities"].size() > 1) ||
-                                         (step2Ctx["positions"].size() > 1);
+                bool hasStep2Questions = (preStartCombos.size() > 1) || askUndress;
                 if (!hasStep2Questions) {
                     for (const auto& s : snaps) {
                         if (!s.isPlayer) {
@@ -1420,8 +1240,9 @@ bool EvaluateNonSexualScene(
         std::string step2ContextJson = step2Ctx.dump();
 
         auto step2CallbackHolder = std::make_shared<std::function<void(const char*, const char*, int)>>();
+        std::string nonSexReason = baseCtx.value("reason", "");
         *step2CallbackHolder = [step2CallbackHolder, parties, roleCombos, participantFormIDs, origParticipants, initiatorFormID,
-                                resolvedIntent, activity, evalId, step2ContextJson, templateName, fallbackToChat](
+                                resolvedIntent, activity, evalId, nonSexReason, step2ContextJson, templateName, fallbackToChat](
                                    const char* step2Answer, const char* step2ResultJson, int step2Success) {
             SKSE::log::info("SkyrimNetDecisions::EvaluateNonSexualScene Step 2 callback: success={}, firstAnswer='{}'",
                             step2Success, step2Answer ? step2Answer : "");
@@ -1538,6 +1359,7 @@ bool EvaluateNonSexualScene(
             result["secondary"]            = std::move(secondaryArr);
             result["originalParticipants"] = origParticipants;
             result["initiator"]            = static_cast<uint32_t>(initiatorFormID);
+            result["reason"]               = nonSexReason;
 
             std::string outStr = result.dump();
             OStimNet::FireModEvent("ostimnet_nonsexual_evaluation_finished", outStr.c_str(), 1.0f);
@@ -1631,7 +1453,7 @@ bool EvaluateJoinOngoingSex(
 
     auto callbackHolder = std::make_shared<std::function<void(const char*, const char*, int)>>();
     *callbackHolder = [callbackHolder, combos, threadID, joinerFormID, currentParticipantFormIDs,
-                       currentIntent, evalId, contextJson, templateName, fallbackToChat](
+                       currentIntent, evalId, reason, contextJson, templateName, fallbackToChat](
                           const char* answer, const char* resultJson, int success) {
         SKSE::log::info("SkyrimNetDecisions::EvaluateJoinOngoingSex callback: success={}, firstAnswer='{}'",
                         success, answer ? answer : "");
@@ -1716,6 +1538,7 @@ bool EvaluateJoinOngoingSex(
         result["intent"]              = resolvedIntent;
         result["main"]                = std::move(mainArr);
         result["secondary"]           = std::move(secondaryArr);
+        result["reason"]              = reason;
 
         std::string outStr = result.dump();
         SKSE::log::info("SkyrimNetDecisions::EvaluateJoinOngoingSex: selected '{}' (main: {}; secondary: {})",
@@ -1931,7 +1754,7 @@ bool EvaluateInviteToSex(
     auto callbackHolder = std::make_shared<std::function<void(const char*, const char*, int)>>();
     *callbackHolder = [callbackHolder, inviteCombos, inviteeItems, checkCurrentConsent,
                        threadID, inviterFormID, sanitizedInviteeFormIDs, currentParticipantFormIDs,
-                       currentIntent, evalId, contextJson, templateName, fallbackToChat](
+                       currentIntent, evalId, reason, contextJson, templateName, fallbackToChat](
                           const char* answer, const char* resultJson, int success) {
         SKSE::log::info("SkyrimNetDecisions::EvaluateInviteToSex callback: success={}, firstAnswer='{}'",
                         success, answer ? answer : "");
@@ -2069,6 +1892,7 @@ bool EvaluateInviteToSex(
         result["intent"]              = resolvedIntent;
         result["main"]                = std::move(mainArr);
         result["secondary"]           = std::move(secondaryArr);
+        result["reason"]              = reason;
 
         std::string outStr = result.dump();
         SKSE::log::info("SkyrimNetDecisions::EvaluateInviteToSex: selected '{}' (main: {}; secondary: {}; excluded: {})",
@@ -2285,23 +2109,15 @@ bool EvaluateLocationScan(
                     if (s.isPlayer) hasPlayer = true;
                 }
 
-                OStimNavigatorAPI::Intent intentEnum = OStimNavigatorAPI::IntentFromString(resolvedIntent);
-                auto phaseSetup = ResolvePreStartPhaseAndSetup(
-                    intentEnum, sceneSnaps.size(), hasPlayer, resolvedFurniture, participantFIDs);
-                std::string effectiveFurniture   = phaseSetup.furniture;
-                std::string openingPhaseStr      = std::move(phaseSetup.openingPhaseStr);
-                nlohmann::json activitiesJson    = std::move(phaseSetup.activitiesJson);
-                nlohmann::json positionsJson     = std::move(phaseSetup.positionsJson);
-                nlohmann::json sexActivitiesJson = std::move(phaseSetup.sexActivitiesJson);
+                std::string effectiveFurniture = ResolvePreStartFurniture(
+                    sceneSnaps.size(), resolvedFurniture, participantFIDs);
+                const bool askUndress = CanAskUndressForActors(participantFIDs, hasPlayer, effectiveFurniture);
 
                 nlohmann::json step4Ctx       = baseCtx;
                 step4Ctx["step"]              = 4;
                 step4Ctx["intent"]            = resolvedIntent;
                 step4Ctx["furniture"]         = effectiveFurniture;
-                step4Ctx["openingPhase"]      = openingPhaseStr;
-                step4Ctx["activities"]        = std::move(activitiesJson);
-                step4Ctx["positions"]         = std::move(positionsJson);
-                step4Ctx["sexActivities"]     = std::move(sexActivitiesJson);
+                step4Ctx["askUndress"]        = askUndress;
                 step4Ctx["initiatorName"]     = sceneSnaps[0].name;
                 step4Ctx["actorNames"]        = OStimNet::FormatActorList(actorNameVec);
                 step4Ctx["sceneParticipants"] = std::move(sceneParticipants);
@@ -2310,7 +2126,7 @@ bool EvaluateLocationScan(
 
                 auto step4CallbackHolder = std::make_shared<std::function<void(const char*, const char*, int)>>();
                 *step4CallbackHolder = [step4CallbackHolder, sceneSnaps, scanCombos, resolvedIntent, effectiveFurniture,
-                                        openingPhaseStr, step4Ctx, step4ContextJson, templateName, scanGen, fallbackToChat, makeIgnoreAction](
+                                        askUndress, step4ContextJson, templateName, scanGen, fallbackToChat, makeIgnoreAction](
                                            const char*, const char* step4ResultJson, int step4Success) {
                     if (OStimNet::LocationScanService::GetSingleton().GetGeneration() != scanGen) {
                         SKSE::log::info("SkyrimNetDecisions::EvaluateLocationScan Step 4 callback: scan gen={} superseded, discarding", scanGen);
@@ -2392,36 +2208,28 @@ bool EvaluateLocationScan(
 
                     nlohmann::json mainArr      = nlohmann::json::array();
                     nlohmann::json secondaryArr = nlohmann::json::array();
-                    for (uint32_t fid : selectedCombo->mainFormIDs)      mainArr.push_back(fid);
-                    for (uint32_t fid : selectedCombo->secondaryFormIDs) secondaryArr.push_back(fid);
-
-                    std::string rawAct  = ResolveChoiceOrSingle(step4Ctx, "activities", answers4, "activity", "any");
-                    std::string rawPos  = ResolveChoiceOrSingle(step4Ctx, "positions", answers4, "position", "any");
-                    std::string normAct = NormalizeActivityChoice(rawAct);
-                    std::string normPos = NormalizePositionChoice(rawPos);
-                    std::string rawFurn = (effectiveFurniture == "floor" || effectiveFurniture == "none") ? "" : effectiveFurniture;
-
-                    if (openingPhaseStr.empty() && !normAct.empty() && !normPos.empty() &&
-                        step4Ctx.contains("sexActivities") && step4Ctx["sexActivities"].is_array()) {
-                        bool isSexAct = false;
-                        for (const auto& item : step4Ctx["sexActivities"]) {
-                            if (item.is_object() && item.value("id", "") == normAct) {
-                                isSexAct = true;
-                                break;
-                            }
-                        }
-                        if (!isSexAct) {
-                            normPos.clear();
-                        }
+                    std::vector<uint32_t> willingFIDs;
+                    willingFIDs.reserve(selectedCombo->mainFormIDs.size() + selectedCombo->secondaryFormIDs.size());
+                    for (uint32_t fid : selectedCombo->mainFormIDs) {
+                        mainArr.push_back(fid);
+                        willingFIDs.push_back(fid);
+                    }
+                    for (uint32_t fid : selectedCombo->secondaryFormIDs) {
+                        secondaryArr.push_back(fid);
+                        willingFIDs.push_back(fid);
                     }
 
+                    std::string rawFurn = (effectiveFurniture == "floor" || effectiveFurniture == "none") ? "" : effectiveFurniture;
+                    const bool doUndress = askUndress &&
+                                           IsMaleFemalePair(willingFIDs) &&
+                                           GetNoulAnswer(answers4, "undress", false);
+
                     nlohmann::json result;
-                    result["intent"]           = resolvedIntent;
-                    result["sexualPosition"]   = normPos;
-                    result["sexualActivities"] = normAct;
-                    result["main"]             = std::move(mainArr);
-                    result["secondary"]        = std::move(secondaryArr);
-                    result["furniture"]        = rawFurn;
+                    result["intent"]      = resolvedIntent;
+                    result["undressMode"] = doUndress ? "true" : "false";
+                    result["main"]        = std::move(mainArr);
+                    result["secondary"]   = std::move(secondaryArr);
+                    result["furniture"]   = rawFurn;
 
                     float numArg = (willingCount < sceneSnaps.size()) ? 3.0f : 1.0f;
                     std::string jsonStr = result.dump();
@@ -2430,9 +2238,7 @@ bool EvaluateLocationScan(
                     OStimNet::FireModEvent("ostimnet_location_scan_result", jsonStr.c_str(), numArg);
                 };
 
-                bool hasStep4Questions = (scanCombos.size() > 1) ||
-                                         (step4Ctx["activities"].size() > 1) ||
-                                         (step4Ctx["positions"].size() > 1);
+                bool hasStep4Questions = (scanCombos.size() > 1) || askUndress;
                 if (!hasStep4Questions) {
                     for (size_t i = 1; i < sceneSnaps.size(); ++i) {
                         if (!sceneSnaps[i].isPlayer) {
@@ -2714,201 +2520,7 @@ bool EvaluateLocationScan(
 }
 
 // =============================================================================
-// 7. EvaluateScheduledSceneAdvance
-// =============================================================================
-
-bool EvaluateScheduledSceneAdvance(
-    int threadID,
-    std::function<void()> onDone,
-    std::function<void()> fallbackToChat) {
-    if (!IsAvailable()) return false;
-
-    if (!g_ostimThreadInterface || !g_ostimThreadInterface->IsThreadValid(static_cast<uint32_t>(threadID)) ||
-        !ThreadDataStore::GetSingleton().IsOStimNet(threadID)) {
-        SKSE::log::info("SkyrimNetDecisions::EvaluateScheduledSceneAdvance: thread {} is no longer valid, skipping", threadID);
-        onDone();
-        return false;
-    }
-
-    auto& store       = ThreadDataStore::GetSingleton();
-    const auto& actors = store.GetActorPtrs(threadID);
-    if (actors.empty()) {
-        onDone();
-        return false;
-    }
-
-    const auto& mainPtrs = store.GetMainActors(threadID);
-    const auto& secPtrs  = store.GetSecondaryActors(threadID);
-
-    std::vector<std::string> mainNameVec, secNameVec;
-    for (auto* a : (mainPtrs.empty() ? actors : mainPtrs)) {
-        if (a) mainNameVec.push_back(SanitizeSingleLine(ThreadDataStore::GetActorDisplayName(a, "Actor"), "Actor"));
-    }
-    for (auto* a : secPtrs) {
-        if (a) secNameVec.push_back(SanitizeSingleLine(ThreadDataStore::GetActorDisplayName(a, "Actor"), "Actor"));
-    }
-
-    nlohmann::json participantsList = nlohmann::json::array();
-    nlohmann::json eventFilterUUIDs = nlohmann::json::array();
-    nlohmann::json actorUUIDs       = nlohmann::json::array();
-    std::vector<std::string> allNameVec;
-
-    for (size_t i = 0; i < actors.size(); ++i) {
-        RE::Actor* a = actors[i];
-        if (!a) continue;
-        uint64_t uuid = ActorToUUID(a);
-        if (uuid == 0) continue;
-
-        bool isMain = std::find(mainPtrs.begin(), mainPtrs.end(), a) != mainPtrs.end();
-        std::string displayName = SanitizeSingleLine(ThreadDataStore::GetActorDisplayName(a, "Actor"), "Actor");
-        allNameVec.push_back(displayName);
-        nlohmann::json pObj;
-        pObj["key"]  = "p_" + std::to_string(i + 1);
-        pObj["uuid"] = uuid;
-        pObj["name"] = displayName;
-        pObj["role"] = isMain ? "main" : "secondary";
-        participantsList.push_back(std::move(pObj));
-        eventFilterUUIDs.push_back(uuid);
-        actorUUIDs.push_back(uuid);
-    }
-
-    if (participantsList.empty()) {
-        onDone();
-        return false;
-    }
-
-    bool initialAdvance = false;
-    const char* curSceneId = g_ostimThreadInterface->GetCurrentSceneID(static_cast<uint32_t>(threadID));
-    if (curSceneId && curSceneId[0] != '\0') {
-        if ((ONavIsIdle && ONavIsIdle(curSceneId)) || (ONavIsIntro && ONavIsIntro(curSceneId))) {
-            initialAdvance = true;
-        }
-    }
-
-    nlohmann::json ctx;
-    ctx["actors"]              = std::move(actorUUIDs);
-    ctx["actorNames"]          = OStimNet::FormatActorList(allNameVec);
-    ctx["participantsList"]    = std::move(participantsList);
-    ctx["eventFilterUUIDs"]    = std::move(eventFilterUUIDs);
-    ctx["mainActorNames"]      = OStimNet::FormatActorList(mainNameVec, "Participants");
-    ctx["secondaryActorNames"] = OStimNet::FormatActorList(secNameVec, "");
-    ctx["sceneDescription"]    = OStimNet::GetSceneDescription(static_cast<uint32_t>(threadID));
-    ctx["intent"]              = OStimNet::IntentToString(store.GetIntent(threadID));
-    ctx["initialAdvance"]      = initialAdvance;
-    ctx["activities"]          = BuildThreadActivitiesArrayJson(threadID, "sexual");
-    ctx["sexActivities"]       = BuildThreadActivitiesArrayJson(threadID, "sex");
-    ctx["positions"]           = BuildPositionsArrayJson(threadID);
-    ctx["threadID"]            = threadID;
-
-    std::string contextJson  = ctx.dump();
-    std::string templateName = "ostimnet_evaluate_scene_advance";
-
-    SKSE::log::info("SkyrimNetDecisions::EvaluateScheduledSceneAdvance: queuing Jev decision for thread {} (initialAdvance={})",
-                    threadID, initialAdvance);
-
-    auto callbackHolder = std::make_shared<std::function<void(const char*, const char*, int)>>();
-    *callbackHolder = [callbackHolder, threadID, initialAdvance, onDone,
-                       ctx, contextJson, templateName, fallbackToChat](
-                          const char* /*answer*/, const char* resultJson, int success) {
-        if (!g_ostimThreadInterface || !g_ostimThreadInterface->IsThreadValid(static_cast<uint32_t>(threadID)) ||
-            !ThreadDataStore::GetSingleton().IsOStimNet(threadID)) {
-            onDone();
-            return;
-        }
-        auto sexual = ThreadDataStore::GetSingleton().GetSexual(threadID);
-        if (!sexual.value_or(false)) {
-            onDone();
-            return;
-        }
-
-        auto retryFunc = [callbackHolder, templateName, contextJson]() {
-            if (PublicSendCustomDecisionToLLM) {
-                PublicSendCustomDecisionToLLM(
-                    templateName.c_str(), contextJson.c_str(),
-                    kDefaultMaxProbabilities, *callbackHolder);
-            }
-        };
-
-        if (!success || !resultJson || resultJson[0] == '\0') {
-            std::string errCode, errMsg;
-            if (ShouldFallbackToChatOnFailure(resultJson, errCode, errMsg) && fallbackToChat) {
-                SKSE::log::warn("SkyrimNetDecisions::EvaluateScheduledSceneAdvance: Jev error '{}' ({}) — falling back to GM chat LLM",
-                                errCode, errMsg);
-                RunFallbackOnGameThread(fallbackToChat);
-                return;
-            }
-            ShowDecisionRetryModal("Game Master Scene Advance", errMsg, retryFunc, onDone);
-            return;
-        }
-
-        auto parsed = nlohmann::json::parse(resultJson, nullptr, /*allow_exceptions=*/false);
-        if (parsed.is_discarded() || !parsed.contains("answers") || !parsed["answers"].is_object()) {
-            ShowDecisionRetryModal("Game Master Scene Advance", "Unreadable decision response.", retryFunc, onDone);
-            return;
-        }
-
-        const auto& answers = parsed["answers"];
-        std::string rawAct = ResolveChoiceOrSingle(
-            ctx, "activities", answers, "activity", initialAdvance ? "any" : "hold", !initialAdvance);
-        std::string rawPos = ResolveChoiceOrSingle(ctx, "positions", answers, "position", "any");
-
-        std::string normPos = NormalizePositionChoice(rawPos);
-        std::string normAct = NormalizeActivityChoice(rawAct);
-
-        if (!normAct.empty() && !normPos.empty() &&
-            ctx.contains("sexActivities") && ctx["sexActivities"].is_array()) {
-            bool isSexAct = false;
-            for (const auto& item : ctx["sexActivities"]) {
-                if (item.is_object() && item.value("id", "") == normAct) {
-                    isSexAct = true;
-                    break;
-                }
-            }
-            if (!isSexAct) {
-                normPos.clear();
-            }
-        }
-
-        if (!initialAdvance && normPos.empty() && normAct.empty()) {
-            SKSE::log::info("SkyrimNetDecisions::EvaluateScheduledSceneAdvance: both position and activity hold/generic/any for thread {}, holding",
-                            threadID);
-            onDone();
-            return;
-        }
-
-        nlohmann::json result;
-        result["threadID"]         = threadID;
-        result["sexualPosition"]   = normPos;
-        result["sexualActivities"] = normAct;
-
-        std::string jsonStr = result.dump();
-        SKSE::log::info("SkyrimNetDecisions::EvaluateScheduledSceneAdvance: success -> {}", jsonStr);
-        OStimNet::FireModEvent("ostimnet_scene_change_schedule_finished", jsonStr.c_str(), 1.0f);
-        onDone();
-    };
-
-    bool askActivity = ctx["activities"].size() > 1 || (!initialAdvance && !ctx["activities"].empty());
-    bool askPosition = ctx["positions"].size() > 1;
-    if (!askActivity && !askPosition) {
-        SKSE::log::info("SkyrimNetDecisions::EvaluateScheduledSceneAdvance: no multi-option questions for thread {}, resolving directly", threadID);
-        (*callbackHolder)("", "{\"answers\":{}}", 1);
-        return true;
-    }
-
-    bool queued = PublicSendCustomDecisionToLLM(
-        templateName.c_str(), contextJson.c_str(), kDefaultMaxProbabilities, *callbackHolder);
-    if (!queued) {
-        if (fallbackToChat) {
-            fallbackToChat();
-            return true;
-        }
-        onDone();
-    }
-    return queued;
-}
-
-// =============================================================================
-// 8. EvaluatePulloutDecision
+// 7. EvaluatePulloutDecision
 // =============================================================================
 
 bool EvaluatePulloutDecision(

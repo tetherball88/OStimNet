@@ -84,11 +84,12 @@ Event OStimNetStart(string eventName, string strArg, float numArg, Form akSpeake
     TTON_Debug.debug("Received OStimNet start event, thread id: " + ThreadID + ", data: " + strArg + ", Speaker: " + akSpeaker)
     TTON_Events.SendSkyrimNetEvent(strArg, akSpeaker)
 
-    string phase = OStimNet.GetThreadPhase(ThreadID)
+    bool isUndressing = OStimNet.IsThreadUndressing(ThreadID)
+    bool pendingUndress = StorageUtil.IntListRemove(none, "TTONUndressing_PendingStart", ThreadID) > 0
     Actor[] actors = OThread.GetActors(ThreadID)
     ObjectReference furn = OThread.GetFurniture(ThreadID)
-    TTON_Debug.debug("OStimNet start event: phase=" + phase + ", actors=" + actors)
-    if(phase == "undressing" && actors.length == 2 && !furn)
+    TTON_Debug.debug("OStimNet start event: isUndressing=" + isUndressing + ", pendingUndress=" + pendingUndress + ", actors=" + actors)
+    if((isUndressing || pendingUndress) && actors.length == 2 && !furn)
         StorageUtil.IntListAdd(none, "TTONUndressing_ActiveThreads", ThreadID)
         StorageUtil.IntListRemove(none, "TTONUndressing_InterruptedThreads", ThreadID)
         TTON_Undress.SmartUndress(ThreadID, actors)
@@ -203,9 +204,9 @@ Event OnSexEvaluationFinished(string eventName, string strArg, float numArg, For
         return
     endif
     string intent = OStimNet.JsonGetString(strArg, "intent")
-    string sexualPosition = OStimNet.JsonGetString(strArg, "sexualPosition")
-    string sexualActivities = OStimNet.JsonGetString(strArg, "sexualActivities")
     string furn = OStimNet.JsonGetString(strArg, "furniture")
+    string reason = OStimNet.JsonGetString(strArg, "reason")
+    string undressMode = OStimNet.JsonGetString(strArg, "undressMode")
     Actor[] main = OStimNet.JsonGetActorArray(strArg, "main")
     Actor[] secondary = OStimNet.JsonGetActorArray(strArg, "secondary")
     Actor[] excluded = OStimNet.JsonGetActorArray(strArg, "excluded")
@@ -222,7 +223,7 @@ Event OnSexEvaluationFinished(string eventName, string strArg, float numArg, For
     if(numArg == 3.0)
         Debug.Notification("The proposed sexual scene was evaluated positively, but some participants were excluded. Check the logs for details.")
 
-        string json = "{ \"activity\": \"" + sexualActivities + "\", \"intent\": \"" + intent + "\", \"isSexual\": true, \"positions\": \"" + sexualPosition + "\", \"furniture\": \"" + furn + "\", \"excluded\": " + OStimNet.JsonGetString(strArg, "excluded") + " }"
+        string json = "{ \"intent\": \"" + intent + "\", \"isSexual\": true, \"furniture\": \"" + furn + "\", \"excluded\": " + OStimNet.JsonGetString(strArg, "excluded") + " }"
         int result = OStimNet.ShowConfirmationModal("StartNewSexPostEval", main, secondary, json)
         bool earlyReturn = false
 
@@ -255,7 +256,7 @@ Event OnSexEvaluationFinished(string eventName, string strArg, float numArg, For
         endif
     endif
 
-    TTON_OStimIntegration.StartOstimSex(main, secondary, sexualActivities, sexualPosition, intent)
+    TTON_OStimIntegration.StartOstimSex(main, secondary, intent, none, reason, undressMode)
 EndEvent
 
 Event OnNonSexEvaluationFinished(string eventName, string strArg, float numArg, Form sender)
@@ -281,6 +282,7 @@ Event OnNonSexEvaluationFinished(string eventName, string strArg, float numArg, 
     endif
     string intent = OStimNet.JsonGetString(strArg, "intent")
     string activity = OStimNet.JsonGetString(strArg, "activity")
+    string reason = OStimNet.JsonGetString(strArg, "reason")
     Actor initiator = OStimNet.JsonGetActor(strArg, "initiator")
     Actor[] main = OStimNet.JsonGetActorArray(strArg, "main")
     Actor[] secondary = OStimNet.JsonGetActorArray(strArg, "secondary")
@@ -297,7 +299,7 @@ Event OnNonSexEvaluationFinished(string eventName, string strArg, float numArg, 
         participant = main[0]
     endif
 
-    TTON_OStimIntegration.StartOStimCaring(initiator, participant, activity, intent, main[0], secondary[0])
+    TTON_OStimIntegration.StartOStimCaring(initiator, participant, activity, intent, main[0], secondary[0], reason)
 EndEvent
 
 Event OnJoinSexEvaluationFinished(string eventName, string strArg, float numArg, Form sender)
@@ -324,10 +326,11 @@ Event OnJoinSexEvaluationFinished(string eventName, string strArg, float numArg,
     int threadID = OStimNet.JsonGetInt(strArg, "threadID")
     Actor joiner = OStimNet.JsonGetActor(strArg, "joiner")
     string intent = OStimNet.JsonGetString(strArg, "intent")
+    string reason = OStimNet.JsonGetString(strArg, "reason")
     Actor[] main = OStimNet.JsonGetActorArray(strArg, "main")
     Actor[] secondary = OStimNet.JsonGetActorArray(strArg, "secondary")
 
-    TTON_OStimIntegration.AddActorsToActiveThread(threadID, OActorUtil.ToArray(joiner), intent, main, secondary)
+    TTON_OStimIntegration.AddActorsToActiveThread(threadID, OActorUtil.ToArray(joiner), intent, main, secondary, joiner, reason)
 EndEvent
 
 Event OnInviteSexEvaluationFinished(string eventName, string strArg, float numArg, Form sender)
@@ -352,9 +355,11 @@ Event OnInviteSexEvaluationFinished(string eventName, string strArg, float numAr
         return
     endif
     int threadID = OStimNet.JsonGetInt(strArg, "threadID")
+    Actor inviter = OStimNet.JsonGetActor(strArg, "inviter")
     Actor[] invitees = OStimNet.JsonGetActorArray(strArg, "invitees")
     Actor[] excluded = OStimNet.JsonGetActorArray(strArg, "excluded")
     string intent = OStimNet.JsonGetString(strArg, "intent")
+    string reason = OStimNet.JsonGetString(strArg, "reason")
     Actor[] main = OStimNet.JsonGetActorArray(strArg, "main")
     Actor[] secondary = OStimNet.JsonGetActorArray(strArg, "secondary")
 
@@ -364,7 +369,7 @@ Event OnInviteSexEvaluationFinished(string eventName, string strArg, float numAr
         TTON_Utils.FreeParticipants(excluded)
     endif
 
-    TTON_OStimIntegration.AddActorsToActiveThread(threadID, invitees, intent, main, secondary)
+    TTON_OStimIntegration.AddActorsToActiveThread(threadID, invitees, intent, main, secondary, inviter, reason)
 EndEvent
 
 Event OnLocationScanResult(string eventName, string strArg, float numArg, Form sender)
@@ -385,13 +390,13 @@ Event OnLocationScanResult(string eventName, string strArg, float numArg, Form s
         return
     endif
     string intent = OStimNet.JsonGetString(strArg, "intent")
-    string sexualPosition = OStimNet.JsonGetString(strArg, "sexualPosition")
-    string sexualActivities = OStimNet.JsonGetString(strArg, "sexualActivities")
     Actor[] main = OStimNet.JsonGetActorArray(strArg, "main")
     Actor[] secondary = OStimNet.JsonGetActorArray(strArg, "secondary")
     string furn = OStimNet.JsonGetString(strArg, "furniture")
+    string scanReason = OStimNet.JsonGetString(strArg, "reason")
+    string undressMode = OStimNet.JsonGetString(strArg, "undressMode")
 
-    string json = "{ \"activity\": \"" + sexualActivities + "\", \"intent\": \"" + intent + "\", \"isSexual\": true, \"positions\": \"" + sexualPosition + "\" }"
+    string json = "{ \"intent\": \"" + intent + "\", \"isSexual\": true }"
     int result = OStimNet.ShowConfirmationModal("StartNewSexAfterScan", main, secondary, json)
     bool earlyReturn = false
 
@@ -417,7 +422,7 @@ Event OnLocationScanResult(string eventName, string strArg, float numArg, Form s
         endif
     endif
 
-    TTON_OStimIntegration.StartOstimSex(main, secondary, sexualActivities, sexualPosition, intent)
+    TTON_OStimIntegration.StartOstimSex(main, secondary, intent, none, scanReason, undressMode)
 EndEvent
 
 Event OnGmSceneAdvanceFinished(string eventName, string strArg, float numArg, Form sender)
@@ -426,16 +431,15 @@ Event OnGmSceneAdvanceFinished(string eventName, string strArg, float numArg, Fo
         return
     endif
     int ThreadID = OStimNet.JsonGetInt(strArg, "threadID")
-    string sexualPosition = OStimNet.JsonGetString(strArg, "sexualPosition")
-    string sexualActivities = OStimNet.JsonGetString(strArg, "sexualActivities")
+    string gmReason = OStimNet.JsonGetString(strArg, "reason")
     string intent = OStimNet.GetThreadIntent(ThreadID)
     Actor[] actors = OThread.GetActors(ThreadID)
     if (actors.Length == 0)
         TTON_Debug.warn("GM scene advance: thread " + ThreadID + " has no actors, skipping.")
         return
     endif
-    TTON_Debug.debug("GM scene advance: applying position=" + sexualPosition + ", activity=" + sexualActivities + " to thread " + ThreadID)
-    TTON_OStimIntegration.OStimChangeScene(actors[0], sexualActivities, sexualPosition, intent)
+    TTON_Debug.debug("GM scene advance: advancing thread " + ThreadID + " via RAG")
+    TTON_OStimIntegration.OStimChangeScene(actors[0], intent, none, gmReason)
 EndEvent
 
 Function FreeParticipantsOnCancelOrReject(string json, string jsonKey = "originalParticipants")

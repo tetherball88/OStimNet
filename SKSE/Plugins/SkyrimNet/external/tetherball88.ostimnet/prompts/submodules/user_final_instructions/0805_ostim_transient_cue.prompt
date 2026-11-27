@@ -20,6 +20,9 @@ Let out an immediate, breathless in-character reaction or warning right on the e
         {% elif cueData.type == "climax" %}
 **Climax Just Happened (Respond Immediately):** {{ cueData.cue }}
 {{ npcData.name }} reacts immediately and unfiltered to this climax — whether climaxing themselves, feeling someone finish in or on them, or both.
+        {% elif cueData.type == "afterglow" %}
+**Post-Climax Afterglow (Respond Naturally):** {{ cueData.cue }}
+The climax has just passed and you have settled into quiet afterglow together. Respond naturally in character — catching your breath, warm closeness, pillow talk, or quiet reflection fitting the encounter's tone.
         {% elif cueData.type == "interrupted" %}
 **Scene Abruptly Interrupted (Respond Immediately):** {{ cueData.cue }}
 Snap out of passion immediately and react in character to getting interrupted mid-act — shock, alarm, embarrassment, frustration, or battle readiness.

@@ -3,6 +3,7 @@
 #include "Config.h"
 #include "SkyrimNetIntegration.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <spdlog/spdlog.h>
 #include <yaml-cpp/yaml.h>
@@ -69,13 +70,18 @@ bool Config::NearbyActorsHumanoidOnly() const {
 // Settings
 // -----------------------------------------------------------------------------
 
-bool Config::EnableThreadPhases() const {
-    std::string val = GetValue("tton.settings.enableThreadPhases", "true");
+bool Config::UseCustomDescriptions() const {
+    std::string val = GetValue("tton.settings.useCustomDescriptions", "true");
     return val == "true" || val == "1";
 }
 
-bool Config::UseCustomDescriptions() const {
-    std::string val = GetValue("tton.settings.useCustomDescriptions", "true");
+bool Config::AllowSpawnedFurniture() const {
+    std::string val = GetValue("tton.settings.allowSpawnedFurniture", "false");
+    return val == "true" || val == "1";
+}
+
+bool Config::OstimScenesIntentRule() const {
+    std::string val = GetValue("tton.settings.ostimScenesIntentRule", "true");
     return val == "true" || val == "1";
 }
 
@@ -85,6 +91,10 @@ std::string Config::GmLlmVariant() const {
 
 std::string Config::FastLlmVariant() const {
     return GetValue("tton.gm.fastLlmVariant", "gamemaster_evaluation");
+}
+
+std::string Config::RagQueryLlmVariant() const {
+    return GetValue("tton.gm.ragQueryLlmVariant", "meta");
 }
 
 bool Config::UseDecisions() const {
@@ -226,6 +236,75 @@ std::string Config::PulloutProhibitedIntents() const {
 }
 
 // -----------------------------------------------------------------------------
+// Afterglow (Post-Climax Transition)
+// -----------------------------------------------------------------------------
+
+bool Config::AfterglowEnabled() const {
+    std::string val = GetValue("tton.afterglow.enabled", "true");
+    return val == "true" || val == "1";
+}
+
+bool Config::AfterglowOnMaleClimax() const {
+    std::string val = GetValue("tton.afterglow.onMaleClimax", "true");
+    return val == "true" || val == "1";
+}
+
+bool Config::AfterglowOnFemaleClimax() const {
+    std::string val = GetValue("tton.afterglow.onFemaleClimax", "false");
+    return val == "true" || val == "1";
+}
+
+bool Config::AfterglowOnPlayerClimax() const {
+    std::string val = GetValue("tton.afterglow.onPlayerClimax", "false");
+    return val == "true" || val == "1";
+}
+
+bool Config::AfterglowOnAllClimax() const {
+    std::string val = GetValue("tton.afterglow.onAllClimax", "false");
+    return val == "true" || val == "1";
+}
+
+bool Config::AfterglowConfirmPlayerThread() const {
+    std::string val = GetValue("tton.afterglow.confirmPlayerThread", "true");
+    return val == "true" || val == "1";
+}
+
+int Config::AfterglowDelaySeconds() const {
+    try { return std::clamp(std::stoi(GetValue("tton.afterglow.delaySeconds", "5")), 0, 30); }
+    catch (...) { return 5; }
+}
+
+int Config::AfterglowNpcDurationSeconds() const {
+    try { return std::clamp(std::stoi(GetValue("tton.afterglow.npcDurationSeconds", "30")), 10, 300); }
+    catch (...) { return 30; }
+}
+
+bool Config::AfterglowAllowRomantic() const {
+    std::string val = GetValue("tton.afterglow.allowRomantic", "true");
+    return val == "true" || val == "1";
+}
+
+bool Config::AfterglowAllowLustful() const {
+    std::string val = GetValue("tton.afterglow.allowLustful", "true");
+    return val == "true" || val == "1";
+}
+
+bool Config::AfterglowAllowTransactional() const {
+    std::string val = GetValue("tton.afterglow.allowTransactional", "false");
+    return val == "true" || val == "1";
+}
+
+bool Config::AfterglowAllowDom() const {
+    std::string val = GetValue("tton.afterglow.allowDom", "false");
+    return val == "true" || val == "1";
+}
+
+bool Config::AfterglowAllowAggressive() const {
+    std::string val = GetValue("tton.afterglow.allowAggressive", "false");
+    return val == "true" || val == "1";
+}
+
+// -----------------------------------------------------------------------------
 // Controls
 // -----------------------------------------------------------------------------
 
@@ -254,9 +333,8 @@ void Config::ResetMuteOverride() {
 void Config::InitFromConfig() {
     LoadManifestDefaults();
 
-    std::string val = GetValue("tton.controls.toggleMute", "false");
-    m_muteOverride  = (val == "true" || val == "1");
-    SKSE::log::info("OStimNet: mute initialised from config (muted = {})", *m_muteOverride);
+    m_muteOverride.reset();
+    SKSE::log::info("OStimNet: mute initialised from config (muted = {})", IsMuted());
 
     ApplyLogLevel();
 }

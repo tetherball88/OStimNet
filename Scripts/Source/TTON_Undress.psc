@@ -50,17 +50,39 @@ Function SmartUndress(int ThreadID, Actor[] actors) global
     bool isAutomode = OThread.IsInAutoMode(ThreadID)
     OThread.StopAutoMode(ThreadID)
 
+    string initialIntent = OStimNet.GetThreadIntent(ThreadID)
+    OStimNet.PrefetchPostUndressScene(ThreadID, actors, initialIntent)
+
     SmartUndressingSub(ThreadID, sub)
+
+    if(!OThread.IsRunning(ThreadID) || !StorageUtil.IntListHas(none, "TTONUndressing_ActiveThreads", ThreadID))
+        OStimNet.ClearPrefetchedPostUndressScene(ThreadID)
+        return
+    endif
 
     Utility.Wait(0.5) ; Wait a bit before resuming auto mode
 
     SmartUndressingMain(ThreadID, main)
 
-    string threadIntent = OStimNet.GetThreadIntent(ThreadID)
-    string nextScene = TTON_SceneSearch.SceneSexSearch(OActorUtil.Sort(actors, OActorUtil.EmptyArray()), false, "", "", "", threadIntent, false, false, ThreadID == 0, true)
-    GoToScene(ThreadID, nextScene, 0.0, true)
+    if(!OThread.IsRunning(ThreadID) || StorageUtil.IntListHas(none, "TTONUndressing_InterruptedThreads", ThreadID) || !StorageUtil.IntListHas(none, "TTONUndressing_ActiveThreads", ThreadID))
+        StorageUtil.IntListRemove(none, "TTONUndressing_ActiveThreads", ThreadID)
+        StorageUtil.IntListRemove(none, "TTONUndressing_InterruptedThreads", ThreadID)
+        OStimNet.ClearPrefetchedPostUndressScene(ThreadID)
+        return
+    endif
+    StorageUtil.IntListRemove(none, "TTONUndressing_ActiveThreads", ThreadID)
 
-    if(isAutomode)
+    Actor[] sortedActors = OActorUtil.Sort(actors, OActorUtil.EmptyArray())
+    string threadIntent = OStimNet.GetThreadIntent(ThreadID)
+    string nextScene = OStimNet.ConsumePostUndressScene(ThreadID, sortedActors, threadIntent)
+    if(!OThread.IsRunning(ThreadID))
+        return
+    endif
+    if(nextScene != "")
+        GoToScene(ThreadID, nextScene, 0.0, true)
+    endif
+
+    if(isAutomode && OThread.IsRunning(ThreadID))
         OThread.StartAutoMode(ThreadID)
     endif
 EndFunction

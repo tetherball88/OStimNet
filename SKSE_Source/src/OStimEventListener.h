@@ -1,5 +1,6 @@
 #pragma once
 #include <optional>
+#include <unordered_map>
 #include <unordered_set>
 #include "api/OstimNG-API-Thread.h"
 #include "api/OStimNavigator_PublicAPI.h"
@@ -13,6 +14,7 @@
 #include "OCumOverlayReader.h"
 #include "ScheduledEvalService.h"
 #include "PulloutService.h"
+#include "AfterglowService.h"
 #include "OVirginityService.h"
 #include "ConfirmationModal.h"
 #include "ui/ModalManager.h"
@@ -81,13 +83,14 @@ public:
     // continuation data from the previous session.
     void Reset() {
         _dq.Stop();
-        _pendingContinuation.reset();
+        _pendingEnds.clear();
         _suppressNextSceneChange.clear();
         _suppressNextSpeedChange.clear();
         _skipNextSceneTrigger.clear();
         ThreadDataStore::GetSingleton().ClearAll();
         ScheduledEvalService::GetSingleton().Reset();
         PulloutService::GetSingleton().Reset();
+        AfterglowService::GetSingleton().Reset();
         OVirginityService::GetSingleton().Reset();
         ConfirmationModal::GetSingleton().Reset();
         SKSE::log::info("OStimEventListener: reset on game load.");
@@ -95,10 +98,13 @@ public:
 
     // Called when the user cancels external thread setup or the thread is discarded.
     void CancelPendingThread(int threadID) {
+        _pendingEnds.erase(threadID);
+        _dq.CancelThreadEndGrace(threadID);
         _suppressNextSceneChange.erase(threadID);
         _suppressNextSpeedChange.erase(threadID);
         _skipNextSceneTrigger.erase(threadID);
         ThreadDataStore::GetSingleton().ClearThread(threadID);
+        AfterglowService::GetSingleton().OnThreadEnd(threadID);
         OVirginityService::GetSingleton().ClearThread(threadID);
         SKSE::log::info("OStimEventListener: thread {} cancelled and cleared", threadID);
     }
@@ -106,6 +112,11 @@ public:
     /// Suppresses the next scene-change narration trigger for `threadID` (e.g. after virginity loss).
     void MarkSkipNextSceneTrigger(int threadID) {
         _skipNextSceneTrigger.insert(threadID);
+    }
+
+    /// Clears any pending one-shot scene-change trigger suppression for `threadID`.
+    void ClearSkipNextSceneTrigger(int threadID) {
+        _skipNextSceneTrigger.erase(threadID);
     }
 
 
@@ -155,14 +166,18 @@ protected:
     }
 
 private:
-    // Tracks the most recently ended thread so HandleStart can detect continuations
-    // (actor swap/add) without a separate class. Only threads with \u22652 actors are recorded.
-    struct ContinuationPending {
-        int                                       oldThreadID;
-        std::vector<uint32_t>                     oldFormIDs;
-        std::chrono::steady_clock::time_point     recordedAt;
+    static constexpr float kContinuationGraceSeconds = 5.0f;
+
+    // Tracks recently ended threads whose ostimnet_stop is deferred during the
+    // 5-second continuation grace period (actor add/remove/swap or quick restart).
+    // Game-thread only.
+    struct PendingEnd {
+        int                                   oldThreadID;
+        std::vector<uint32_t>                 oldFormIDs;
+        bool                                  explicitContinuation{false};
+        std::chrono::steady_clock::time_point recordedAt;
     };
-    std::optional<ContinuationPending> _pendingContinuation;
+    std::unordered_map<int, PendingEnd> _pendingEnds;
 
     // Threads whose first ostim_thread_scenechanged should be suppressed
     // (fired automatically by OStim right after thread start).
@@ -178,13 +193,13 @@ private:
     // Consumed (and cleared) the next time OnSceneChanged fires for that thread.
     std::unordered_set<int> _skipNextSceneTrigger;
 
-    // Unified background service: debounces scene changes and climax batches, and
-    // runs the periodic spectator scan. Replaces SceneChangeDebouncer, ClimaxDebouncer,
-    // and SpectatorScanner.
+    // Unified background service: debounces scene changes, climax batches, speed
+    // changes, and thread-end grace timers, and runs periodic spectator/proximity scans.
     DebounceQueue _dq{
         [this](int tid, const std::string& sid, bool fromEndFlush) { OnSceneChanged(tid, sid, fromEndFlush); },
         [this](int tid, const DebounceQueue::ClimaxBatchData& data, bool suppressReaction) { OnClimaxBatch(tid, data, suppressReaction); },
         [this](int tid, int32_t speed, bool fromEndFlush) { OnSpeedChangeFired(tid, speed, fromEndFlush); },
+        [this](int tid) { OnThreadEndGraceExpired(tid); },
         []() {
             auto activeActors = ThreadRegistry::GetSingleton().GetActiveThreadActors();
             DebounceQueue::ActiveThreadList result;
@@ -197,60 +212,100 @@ private:
 
     inline static OStimEventListener* s_instance = nullptr;
 
-    // Called when ostim_thread_start fires. Resolves genuine start vs continuation.
-    void HandleStart(int threadID) {
-        bool wasEmpty = !ThreadRegistry::GetSingleton().HasActiveThreads();
-        const bool hadEndedEntry = (ThreadRegistry::GetSingleton().GetPhase(threadID) == ThreadPhase::Ended);
-        // Snapshot old FormIDs BEFORE FetchAndStoreActors overwrites the store.
-        // This is critical for same-ID continuations: the old actor list must be
-        // preserved so CopyStateForContinuation can correctly identify joiners.
-        std::vector<uint32_t> preUpdateFormIDs = ThreadRegistry::GetSingleton().GetActorFormIDs(threadID);
-
-        auto newActors = ThreadDataStore::GetSingleton().FetchAndStoreActors(threadID);
-        if (wasEmpty) {
-            _dq.Start();
+    // Queries current actor FormIDs for a thread directly from OStim without
+    // mutating ThreadRegistry (so pending-end state on the same threadID stays
+    // intact until continuation vs unrelated reuse is resolved).
+    static std::vector<uint32_t> PeekOStimActorFormIDs(int threadID) {
+        std::vector<uint32_t> formIDs;
+        if (!g_ostimThreadInterface) return formIDs;
+        constexpr uint32_t kMaxActors = 8;
+        OstimNG_API::Thread::ActorData buffer[kMaxActors];
+        uint32_t count = g_ostimThreadInterface->GetActors(static_cast<uint32_t>(threadID), buffer, kMaxActors);
+        formIDs.reserve(count);
+        for (uint32_t i = 0; i < count; ++i) {
+            formIDs.push_back(buffer[i].formID);
         }
-        if (ThreadRegistry::GetSingleton().IsPlayerThread(threadID)) {
-            UI::UIManager::GetSingleton().NotifyPlayerSceneTransition(1500);
-        }
+        return formIDs;
+    }
 
-        // Continuation detection: check whether this start is a continuation of the
-        // most recently ended thread (actor swap/add within the 5s window).
-        int sourceID = -1;
-        if (_pendingContinuation.has_value()) {
-            auto& pending = *_pendingContinuation;
-            auto age = std::chrono::duration<float>(
-                std::chrono::steady_clock::now() - pending.recordedAt).count();
-            if (age > 5.0f) {
-                // Continuation never arrived: release spectators held back in HandleEnd.
-                for (auto [specID, targetID] : ThreadRegistry::GetSingleton().TakeSpectators(pending.oldThreadID))
-                    DebounceQueue::FireRemoveSpectatorEvent(specID, targetID, pending.oldThreadID);
-                if (pending.oldThreadID != threadID &&
-                    ThreadRegistry::GetSingleton().GetPhase(pending.oldThreadID) == ThreadPhase::Ended) {
-                    ThreadDataStore::GetSingleton().ClearThread(pending.oldThreadID);
-                }
-                _pendingContinuation.reset();  // expired
-            } else {
-                const auto& old = pending.oldFormIDs;
-                uint32_t required = old.size() > 1 ? static_cast<uint32_t>(old.size()) - 1 : 1u;
-                uint32_t matches  = 0;
-                for (uint32_t fid : old)
-                    if (std::find(newActors.begin(), newActors.end(), fid) != newActors.end())
-                        ++matches;
-                if (matches >= required) {
-                    sourceID = pending.oldThreadID;
-                    _pendingContinuation.reset();  // consumed
+    // Finds a non-expired pending end matching `newActors` (overlap >= max(1, old.size()-1)).
+    // Also finalizes any already-expired pending ends opportunistically.
+    int FindMatchingPendingEnd(const std::vector<uint32_t>& newActors) {
+        const auto now = std::chrono::steady_clock::now();
+        std::vector<int> expiredIDs;
+        int matchedSourceID = -1;
+
+        for (const auto& [oldID, pending] : _pendingEnds) {
+            float age = std::chrono::duration<float>(now - pending.recordedAt).count();
+            if (age > kContinuationGraceSeconds) {
+                expiredIDs.push_back(oldID);
+                continue;
+            }
+            if (matchedSourceID != -1) continue;
+
+            const auto& old = pending.oldFormIDs;
+            uint32_t required = old.size() > 1 ? static_cast<uint32_t>(old.size()) - 1 : 1u;
+            uint32_t matches  = 0;
+            for (uint32_t fid : old) {
+                if (std::find(newActors.begin(), newActors.end(), fid) != newActors.end()) {
+                    ++matches;
                 }
             }
+            if (matches >= required) {
+                matchedSourceID = oldID;
+            }
         }
+
+        for (int expID : expiredIDs) {
+            _pendingEnds.erase(expID);
+            _dq.CancelThreadEndGrace(expID);
+            FinalizeThreadEnd(expID, "");
+        }
+
+        return matchedSourceID;
+    }
+
+    // Called when ostim_thread_start fires. Resolves genuine start vs continuation.
+    void HandleStart(int threadID) {
+        // Peek incoming actors BEFORE FetchAndStoreActors mutates _threads[threadID],
+        // so if an unrelated thread reuses `threadID` while its previous run is still
+        // in the 5s stop grace period, we can finalize the old run with its intact data.
+        const auto incomingActors = PeekOStimActorFormIDs(threadID);
+        const int sourceID = FindMatchingPendingEnd(incomingActors);
+
         if (sourceID != -1) {
-            SKSE::log::info("OStimEventListener: thread {} is continuation of thread {}", threadID, sourceID);
+            // Continuation matched: cancel the deferred stop so ostimnet_stop never fires
+            // and the predecessor's state remains intact for CopyStateForContinuation.
+            _pendingEnds.erase(sourceID);
+            _dq.CancelThreadEndGrace(sourceID);
+
+            // Edge case: if a DIFFERENT unrelated pending end was occupying `threadID`,
+            // finalize it before FetchAndStoreActors overwrites `_threads[threadID]`.
+            if (sourceID != threadID && _pendingEnds.contains(threadID)) {
+                _pendingEnds.erase(threadID);
+                _dq.CancelThreadEndGrace(threadID);
+                FinalizeThreadEnd(threadID, "");
+            }
+
+            // Snapshot old FormIDs BEFORE FetchAndStoreActors overwrites the store.
+            // Critical for same-ID continuations so CopyStateForContinuation can
+            // identify joiners and departed actors.
+            std::vector<uint32_t> preUpdateFormIDs = ThreadRegistry::GetSingleton().GetActorFormIDs(threadID);
+            auto newActors = ThreadDataStore::GetSingleton().FetchAndStoreActors(threadID);
+            _dq.Start();
+            if (ThreadRegistry::GetSingleton().IsPlayerThread(threadID)) {
+                UI::UIManager::GetSingleton().NotifyPlayerSceneTransition(1500);
+            }
+
+            SKSE::log::info("OStimEventListener: thread {} is continuation of thread {} (deferred stop cancelled)",
+                            threadID, sourceID);
             std::vector<uint32_t> oldActorFIDs = (sourceID == threadID)
                 ? preUpdateFormIDs
                 : ThreadRegistry::GetSingleton().GetActorFormIDs(sourceID);
             ThreadDataStore::GetSingleton().CopyStateForContinuation(sourceID, threadID, preUpdateFormIDs);
             _suppressNextSpeedChange.insert(threadID);
             OnThreadContinued(sourceID, threadID, oldActorFIDs);
+            AfterglowService::GetSingleton().OnThreadEnd(sourceID);
             OVirginityService::GetSingleton().TransferForContinuation(sourceID, threadID, newActors);
             // Carry non-participant spectators over; drop the ones who just joined the scene.
             for (auto [specID, targetID] : ThreadRegistry::GetSingleton().TransferSpectatorsForContinuation(sourceID, threadID, newActors))
@@ -259,6 +314,21 @@ private:
                 ThreadDataStore::GetSingleton().ClearThread(sourceID);
             }
             return;
+        }
+
+        // Not a continuation. If `threadID` itself had a pending stop grace timer from
+        // an unrelated prior run, finalize it now BEFORE FetchAndStoreActors overwrites it.
+        if (_pendingEnds.contains(threadID)) {
+            _pendingEnds.erase(threadID);
+            _dq.CancelThreadEndGrace(threadID);
+            FinalizeThreadEnd(threadID, "");
+        }
+
+        const bool hadEndedEntry = (ThreadRegistry::GetSingleton().GetPhase(threadID) == ThreadPhase::Ended);
+        auto newActors = ThreadDataStore::GetSingleton().FetchAndStoreActors(threadID);
+        _dq.Start();
+        if (ThreadRegistry::GetSingleton().IsPlayerThread(threadID)) {
+            UI::UIManager::GetSingleton().NotifyPlayerSceneTransition(1500);
         }
 
         if (hadEndedEntry) {
@@ -316,42 +386,66 @@ private:
 
     // Called when ostim_thread_end fires.
     void HandleEnd(int threadID) {
-        const bool isCont = ThreadDataStore::GetSingleton().IsContinuation(threadID);
+        const bool isCont    = ThreadDataStore::GetSingleton().IsContinuation(threadID);
+        const bool wasActive = (ThreadRegistry::GetSingleton().GetPhase(threadID) == ThreadPhase::Active);
         const std::string interruptReason = isCont ? "" : DetectThreadInterruptionReason(threadID);
+        auto formIDs = ThreadRegistry::GetSingleton().GetActorFormIDs(threadID);
 
-        // Capture formIDs before marking the thread ended.
-        // Record as pending continuation if the thread had \u22652 actors, unless interrupted.
-        // Covers both explicit OStimNet continuations and the fallback
-        // FormID-overlap detection for non-OStimNet continuations.
-        if (interruptReason.empty()) {
-            auto formIDs = ThreadRegistry::GetSingleton().GetActorFormIDs(threadID);
-            if (formIDs.size() >= 2 || (!formIDs.empty() && isCont)) {
-                _pendingContinuation = ContinuationPending{
-                    threadID, std::move(formIDs), std::chrono::steady_clock::now()};
-            }
-        } else {
-            _pendingContinuation.reset();
-        }
         ThreadRegistry::GetSingleton().SetPhase(threadID, ThreadPhase::Ended);
-        if (!ThreadRegistry::GetSingleton().HasActiveThreads()) {
-            _dq.Stop();
-        }
 
         // Always stop the scheduled eval timer when a thread physically ends —
         // the timer is independent of continuation data and must not keep firing
         // for a dead OStim thread.
         ScheduledEvalService::GetSingleton().OnThreadEnd(threadID);
 
-        if (isCont) {
-            SKSE::log::info("OStimEventListener: thread {} end suppressed (continuation)", threadID);
-            // Do not clear — data is preserved for CopyStateForContinuation in HandleStart.
-            // Spectators are kept too: HandleStart transfers them to the new thread, or the
-            // pending-continuation expiry releases them if no continuation arrives.
+        // Defer ostimnet_stop for 5s on non-interrupted multi-actor active threads
+        // (and explicit OStimNet continuations) so actor add/remove/swap or quick
+        // restarts preserve thread state (sexual, intent, timeline, spectators) and
+        // never emit a premature ostimnet_stop.
+        const bool shouldDeferStop = interruptReason.empty() &&
+            ((wasActive && formIDs.size() >= 2) || (!formIDs.empty() && isCont));
+
+        if (shouldDeferStop) {
+            // Flush pending scene/speed changes into timeline silently so they don't
+            // fire stale reactions on a dead OStim thread during the 5s grace window.
+            _dq.FlushSceneChange(threadID);
+            _dq.FlushSpeedChange(threadID);
+
+            _pendingEnds[threadID] = PendingEnd{
+                threadID, std::move(formIDs), isCont, std::chrono::steady_clock::now()};
+            _dq.Start();
+            _dq.PostThreadEndGrace(
+                threadID,
+                std::chrono::milliseconds(static_cast<int>(kContinuationGraceSeconds * 1000.0f)));
+            SKSE::log::info("OStimEventListener: thread {} ended — deferring stop for {:.0f}s continuation grace period (explicitCont={})",
+                            threadID, kContinuationGraceSeconds, isCont);
         } else {
-            SKSE::log::info("OStimEventListener: thread {} ended (interruptReason='{}')", threadID, interruptReason);
-            UI::ModalManager::GetSingleton().CancelModalsForThread(threadID);
-            OnThreadEnd(threadID, interruptReason);
-            ThreadDataStore::GetSingleton().ClearThread(threadID);
+            _pendingEnds.erase(threadID);
+            _dq.CancelThreadEndGrace(threadID);
+            FinalizeThreadEnd(threadID, interruptReason);
+        }
+    }
+
+    // Called on the game thread when a thread's 5-second stop grace timer expires.
+    void OnThreadEndGraceExpired(int threadID) {
+        auto it = _pendingEnds.find(threadID);
+        if (it == _pendingEnds.end()) {
+            // Already consumed by HandleStart as a continuation, or already finalized.
+            return;
+        }
+        _pendingEnds.erase(it);
+        SKSE::log::info("OStimEventListener: thread {} continuation grace period expired — finalizing stop", threadID);
+        FinalizeThreadEnd(threadID, "");
+    }
+
+    // Runs full end-of-encounter teardown and fires ostimnet_stop.
+    void FinalizeThreadEnd(int threadID, const std::string& interruptReason) {
+        SKSE::log::info("OStimEventListener: thread {} finalized end (interruptReason='{}')", threadID, interruptReason);
+        UI::ModalManager::GetSingleton().CancelModalsForThread(threadID);
+        OnThreadEnd(threadID, interruptReason);
+        ThreadDataStore::GetSingleton().ClearThread(threadID);
+        if (!ThreadRegistry::GetSingleton().HasActiveThreads() && !_dq.HasPendingThreadEnds()) {
+            _dq.Stop();
         }
     }
 
@@ -367,6 +461,14 @@ private:
                 !(ONavIsIdle && ONavIsTransit && (ONavIsIdle(sceneID) || ONavIsTransit(sceneID)))) {
                 OVirginityService::GetSingleton().OnSceneChanged(threadID, sceneID);
             }
+            return;
+        }
+        // Let AfterglowService intercept climax auto-transition exits, track warp landing,
+        // and detect Round 2 transitions out of afterglow.
+        if (AfterglowService::GetSingleton().OnSceneChangeImmediate(threadID, sceneID)) {
+            _dq.CancelSceneChange(threadID);
+            SKSE::log::info("OStimEventListener: thread {} bounce-back scene '{}' suppressed by afterglow interception",
+                            threadID, sceneID ? sceneID : "");
             return;
         }
         // Skip idle/intro/transition scenes — they are not meaningful scene changes.
@@ -400,11 +502,10 @@ private:
         SKSE::log::info("OStimEventListener: firing ostimnet_start for thread {}", threadID);
         ScheduledEvalService::GetSingleton().OnThreadStart(threadID);
 
-        auto startingPhase = ThreadRegistry::GetSingleton().ResolveStartingPhase(threadID);
-        if (startingPhase.has_value()) {
-            OStimNet::ThreadDataStore::GetSingleton().SetSexualPhase(threadID, *startingPhase);
-            SKSE::log::info("OStimEventListener: thread {} sexualPhase initialised -> {}",
-                threadID, OStimNet::SexualPhaseToName(*startingPhase));
+        bool startsWithUndressing = ThreadRegistry::GetSingleton().ResolveStartsUndressing(threadID);
+        if (startsWithUndressing) {
+            OStimNet::ThreadDataStore::GetSingleton().SetUndressing(threadID, true);
+            SKSE::log::info("OStimEventListener: thread {} undressing state initialised -> true", threadID);
         }
         if (g_ostimThreadInterface && g_ostimThreadInterface->IsThreadValid(static_cast<uint32_t>(threadID))) {
             if (const char* curScene = g_ostimThreadInterface->GetCurrentSceneID(static_cast<uint32_t>(threadID));
@@ -412,7 +513,6 @@ private:
                 OVirginityService::GetSingleton().ClampInitialVirginSpeed(threadID, curScene);
             }
         }
-        bool startsWithUndressing = startingPhase == OStimNet::SexualPhase::Undressing;
 
 
         // Build start event — use approach-specific description when opening with undressing.
@@ -520,24 +620,13 @@ private:
         std::string position = ExtractPositionFromSceneTags(sceneID.c_str());
         ThreadDataStore::GetSingleton().SetCurrentPosition(threadID, position);
 
-        // Detect sexual phase from new scene's action types and advance forward if higher.
-        {
-            auto currentPhase = OStimNet::ThreadDataStore::GetSingleton().GetSexualPhase(threadID);
-            if (currentPhase.has_value()) {
-                auto detectedPhase = OStimNet::DetectPhaseFromSceneID(sceneID.c_str());
-                if (detectedPhase.has_value()) {
-                    Intent intent    = OStimNet::ThreadDataStore::GetSingleton().GetIntent(threadID);
-                    int currentIdx   = OStimNet::GetPhaseIndex(intent, *currentPhase);
-                    int detectedIdx  = OStimNet::GetPhaseIndex(intent, *detectedPhase);
-                    if (detectedIdx > currentIdx && detectedIdx >= 0) {
-                        OStimNet::ThreadDataStore::GetSingleton().SetSexualPhase(threadID, *detectedPhase);
-                        SKSE::log::info("OStimEventListener: thread {} phase advanced {} -> {}",
-                            threadID,
-                            OStimNet::SexualPhaseToName(*currentPhase),
-                            OStimNet::SexualPhaseToName(*detectedPhase));
-                    }
-                }
-            }
+        // Clear temporary Undressing state once the thread moves into a real sexual scene.
+        if (OStimNet::ThreadDataStore::GetSingleton().IsUndressing(threadID) &&
+            sceneID != "OStim2PStandingApartMF" &&
+            (!ONavGetScenePhaseRank || ONavGetScenePhaseRank(sceneID.c_str()) > 0)) {
+            OStimNet::ThreadDataStore::GetSingleton().SetUndressing(threadID, false);
+            SKSE::log::info("OStimEventListener: thread {} exited undressing into scene '{}' — cleared undressing state",
+                threadID, sceneID);
         }
 
         if (!fromEndFlush) {
@@ -670,6 +759,8 @@ private:
         } else {
             SKSE::log::info("OStimEventListener: thread {} climax on main scene — NOT marking skipTrigger", threadID);
         }
+
+        AfterglowService::GetSingleton().OnClimax(threadID, sceneID, actor);
     }
 
     // Called by DebounceQueue (via AddTask) and by OnThreadEnd flush when the climax debounce resolves.
@@ -780,6 +871,7 @@ private:
     void OnThreadEnd(int threadID, const std::string& interruptReason = "") {
         SKSE::log::info("OStimEventListener: thread {} ended (interruptReason='{}')", threadID, interruptReason);
         PulloutService::GetSingleton().OnThreadEnd(threadID);
+        AfterglowService::GetSingleton().OnThreadEnd(threadID);
         OVirginityService::GetSingleton().OnThreadEnd(threadID);
         _suppressNextSceneChange.erase(threadID);  // clean up if thread ended before first scene change
         _suppressNextSpeedChange.erase(threadID);  // clean up if thread ended before first speed change

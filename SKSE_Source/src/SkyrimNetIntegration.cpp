@@ -101,7 +101,7 @@ std::string ComputeThreadPaceTier(int threadID, bool isSexual) {
     if (!isSexual || !g_ostimThreadInterface) return "";
     uint32_t uid = static_cast<uint32_t>(threadID);
     if (!g_ostimThreadInterface->IsThreadValid(uid) || g_ostimThreadInterface->IsTransition(uid)) return "";
-    if (OStimNet::ThreadDataStore::GetSingleton().GetSexualPhase(threadID) == OStimNet::SexualPhase::Undressing) {
+    if (OStimNet::ThreadDataStore::GetSingleton().IsUndressing(threadID)) {
         return "";
     }
     int32_t maxSpeed = g_ostimThreadInterface->GetMaxSpeed(uid);
@@ -254,6 +254,53 @@ nlohmann::json ComputeActiveBodyParts(int threadID) {
     return out;
 }
 
+// Returns the deduplicated SkyrimNet UUIDs of actors actively involved in a canonical
+// `vaginalsex` action in the thread's current OStim scene (empty for foreplay/oral/anal/solo).
+nlohmann::json ComputeVaginalIntercourseActors(int threadID) {
+    auto out = nlohmann::json::array();
+    if (!g_ostimThreadInterface || !ONavGetSceneActionsDetailed || !PublicFormIDToUUID) return out;
+
+    const uint32_t uid = static_cast<uint32_t>(threadID);
+    if (!g_ostimThreadInterface->IsThreadValid(uid) || g_ostimThreadInterface->IsTransition(uid)) return out;
+
+    const char* sceneId = g_ostimThreadInterface->GetCurrentSceneID(uid);
+    if (!sceneId || sceneId[0] == '\0') return out;
+
+    constexpr uint32_t kMaxActors = 16;
+    OstimNG_API::Thread::ActorData actorBuf[kMaxActors]{};
+    const uint32_t actorCount = g_ostimThreadInterface->GetActors(uid, actorBuf, kMaxActors);
+    if (actorCount < 2) return out;
+
+    const char* detailedJson = ONavGetSceneActionsDetailed(sceneId);
+    if (!detailedJson || detailedJson[0] == '\0') return out;
+
+    auto parsed = nlohmann::json::parse(detailedJson, nullptr, /*allow_exceptions=*/false);
+    if (parsed.is_discarded() || !parsed.is_array()) return out;
+
+    std::unordered_set<uint64_t> seen;
+    auto addSlot = [&](const nlohmann::json& item, const char* field) {
+        if (!item.contains(field) || !item[field].is_number_integer()) return;
+        const int slot = item[field].get<int>();
+        if (slot < 0 || static_cast<uint32_t>(slot) >= actorCount) return;
+        const uint64_t uuid = ActorRefIDToUUID(actorBuf[slot].formID);
+        if (uuid != 0 && seen.insert(uuid).second) {
+            out.push_back(uuid);
+        }
+    };
+
+    for (const auto& item : parsed) {
+        if (!item.is_object() || !item.contains("type") || !item["type"].is_string()) continue;
+        std::string action = item["type"].get<std::string>();
+        std::transform(action.begin(), action.end(), action.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
+        if (action == "vaginalsex") {
+            addSlot(item, "actor");
+            addSlot(item, "target");
+        }
+    }
+    return out;
+}
+
 // Builds the JSON object for a single active scene (shared by ostimnet_active_scenes
 // and ostimnet_actor_scene).
 nlohmann::json BuildSceneJson(const OStimNet::ThreadDataStore::ActiveSceneInfo& scene) {
@@ -268,6 +315,9 @@ nlohmann::json BuildSceneJson(const OStimNet::ThreadDataStore::ActiveSceneInfo& 
     s["activeBodyParts"] = (isSexualVal && OStimNet::Config::GetSingleton().EnableBodyPartSizeCues())
         ? ComputeActiveBodyParts(scene.threadID)
         : nlohmann::json::array();
+    auto vaginalActors = isSexualVal ? ComputeVaginalIntercourseActors(scene.threadID) : nlohmann::json::array();
+    s["hasVaginalIntercourse"] = !vaginalActors.empty();
+    s["vaginalActors"]         = std::move(vaginalActors);
 
     auto actors = nlohmann::json::array();
     for (auto formID : scene.actorFormIDs) {
@@ -539,81 +589,6 @@ void Register() {
         });
 
     RegisterDecorator(
-        "ostimnet_available_positions",
-        "Comma-separated list of sex positions available for the actor's current OStim thread "
-        "(or all loaded OStim positions if the actor is not in an active thread), "
-        "with human-readable descriptions. Requires OStimNavigator. Empty when OStimNavigator is not installed.",
-        [](RE::Actor* actor) -> std::string {
-            int threadID = actor
-                ? OStimNet::ThreadDataStore::GetSingleton().GetActorThreadID(actor->GetFormID())
-                : -1;
-            const char* raw = nullptr;
-            if (threadID >= 0 && ONavGetThreadPositions) {
-                raw = ONavGetThreadPositions(static_cast<uint32_t>(threadID));
-            } else if (ONavGetAllPositions) {
-                raw = ONavGetAllPositions();
-            }
-            if (!raw || raw[0] == '\0') return "";
-            try {
-                auto j = nlohmann::json::parse(raw);
-                if (!j.is_array()) return "";
-                std::string result;
-                for (const auto& item : j) {
-                    if (!item.is_string()) continue;
-                    const std::string& id = item.get_ref<const std::string&>();
-                    const auto& displayNames = OStimNavigatorAPI::GetPositionDisplayNameMap();
-                    auto it = displayNames.find(id);
-                    std::string label = id;
-                    if (it != displayNames.end() && !it->second.empty())
-                        label += it->second;
-                    if (!result.empty()) result += ',';
-                    result += label;
-                }
-                return result;
-            } catch (...) {
-                return "";
-            }
-        });
-
-    RegisterDecorator(
-        "ostimnet_available_sexual_actions",
-        "Comma-separated list of sexual act type keywords available for the actor's current OStim thread "
-        "(or all loaded OStim scenes if the actor is not in an active thread). "
-        "Requires OStimNavigator. Empty when OStimNavigator is not installed.",
-        [](RE::Actor* actor) -> std::string {
-            int threadID = actor
-                ? OStimNet::ThreadDataStore::GetSingleton().GetActorThreadID(actor->GetFormID())
-                : -1;
-            const char* raw = nullptr;
-            if (threadID >= 0 && ONavGetThreadActions) {
-                raw = ONavGetThreadActions(static_cast<uint32_t>(threadID), "sexual");
-            } else if (ONavGetAllActions) {
-                raw = ONavGetAllActions("sexual");
-            }
-            if (!raw || raw[0] == '\0') return "";
-            try {
-                auto j = nlohmann::json::parse(raw);
-                if (!j.is_array()) return "";
-                auto startsWithAny = [](const std::string& s, std::initializer_list<const char*> prefixes) {
-                    for (const char* p : prefixes)
-                        if (s.rfind(p, 0) == 0) return true;
-                    return false;
-                };
-                std::string result;
-                for (const auto& item : j) {
-                    if (!item.is_string()) continue;
-                    const std::string& id = item.get_ref<const std::string&>();
-                    if (startsWithAny(id, {"cumon", "3pp_", "ejaculation_on", "facial"})) continue;
-                    if (!result.empty()) result += ',';
-                    result += id;
-                }
-                return result;
-            } catch (...) {
-                return "";
-            }
-        });
-
-    RegisterDecorator(
         "is_start_care_scene_available",
         "Returns 'available' if all of the following are true: the OStim/SkyrimNet sex integration global "
         "(skyrimnet_sexlab_ostim_player) is set to 1, the actor is not a child, the actor is not in combat, "
@@ -809,6 +784,20 @@ void Register() {
         });
 
     RegisterDecorator(
+        "is_rag_sex_scene_change_available",
+        "Returns 'available' if this actor is currently in a sexual OStim scene (not undressing), and ChangeSexScene is not on cooldown.",
+        [](RE::Actor* actor) -> std::string {
+            if (!actor) return "unavailable";
+            if (IsNotInOngoingEncounter(actor, "is_rag_sex_scene_change_available")) return "unavailable";
+            int threadID = OStimNet::ThreadDataStore::GetSingleton().GetActorThreadID(actor->GetFormID());
+            if (threadID == -1) return "unavailable";
+            if (!OStimNet::ThreadDataStore::GetSingleton().GetSexual(threadID).value_or(false)) return "unavailable";
+            if (OStimNet::ThreadDataStore::GetSingleton().IsUndressing(threadID)) return "unavailable";
+            return OStimNet::ConfirmationModal::GetSingleton().IsOnCooldown("ChangeSexScenePosition", actor)
+                ? "unavailable" : "available";
+        });
+
+    RegisterDecorator(
         "is_sex_scene_intent_change_available",
         "Returns 'available' if this actor is currently in a sexual OStim scene and the ChangeSexSceneIntent action is not on cooldown for them. "
         "Returns 'unavailable' otherwise (actor not in a scene, scene is not sexual, or action is on cooldown).",
@@ -956,72 +945,6 @@ void Register() {
         });
 
     RegisterDecorator(
-        "ostimnet_thread_phase",
-        "Returns a JSON object describing the current sexual encounter phase for the OStim scene "
-        "this actor is participating in. Fields: currentPhase (string), nextPhase (string or null), "
-        "currentPhaseActions (comma-separated OStim activity keywords), nextPhaseActions (same, or empty). "
-        "Returns an empty string if the actor is not in a scene, phases are disabled globally, "
-        "or the scene intent has no phase list (e.g. dom or aggressive).",
-        [](RE::Actor* actor) -> std::string {
-            if (!actor) return "";
-            if (!OStimNet::Config::GetSingleton().EnableThreadPhases()) return "";
-            int threadID = OStimNet::ThreadDataStore::GetSingleton().GetActorThreadID(actor->GetFormID());
-            if (threadID == -1) return "";
-            auto phase = OStimNet::ThreadDataStore::GetSingleton().GetSexualPhase(threadID);
-            if (!phase.has_value()) return "";
-
-            OStimNet::Intent intent = OStimNet::ThreadDataStore::GetSingleton().GetIntent(threadID);
-            auto nextPhase = OStimNet::GetNextPhase(intent, *phase);
-
-            auto getPhaseActionsCsv = [threadID](OStimNet::SexualPhase p) -> std::string {
-                if (ONavGetThreadActions) {
-                    const char* raw = ONavGetThreadActions(
-                        static_cast<uint32_t>(threadID), OStimNet::SexualPhaseToName(p));
-                    if (raw && raw[0] != '\0') {
-                        try {
-                            auto arr = nlohmann::json::parse(raw);
-                            if (arr.is_array()) {
-                                std::string out;
-                                for (const auto& item : arr) {
-                                    std::string id;
-                                    if (item.is_string()) {
-                                        id = item.get<std::string>();
-                                    } else if (item.is_object()) {
-                                        auto idIt = item.find("id");
-                                        if (idIt != item.end() && idIt->is_string()) {
-                                            id = idIt->get<std::string>();
-                                        }
-                                    }
-                                    if (id.empty()) continue;
-                                    if (id.rfind("cumon", 0) == 0 || id.rfind("3pp_", 0) == 0 ||
-                                        id.rfind("ejaculation_on", 0) == 0 || id.rfind("facial", 0) == 0)
-                                        continue;
-                                    if (!out.empty()) out += ", ";
-                                    out += id;
-                                }
-                                return out;
-                            }
-                        } catch (...) {
-                        }
-                    }
-                }
-                return OStimNet::SexualPhaseToActivityKeywordString(p);
-            };
-
-            nlohmann::json j;
-            j["currentPhase"]        = OStimNet::SexualPhaseToName(*phase);
-            j["nextPhase"]           = nextPhase.has_value()
-                                           ? nlohmann::json(OStimNet::SexualPhaseToName(*nextPhase))
-                                           : nlohmann::json(nullptr);
-            j["currentPhaseActions"] = getPhaseActionsCsv(*phase);
-            j["nextPhaseActions"]    = nextPhase.has_value()
-                                           ? getPhaseActionsCsv(*nextPhase)
-                                           : "";
-            j["hasVirgin"]           = OStimNet::OVirginityService::GetSingleton().ThreadHasActiveVirgin(threadID);
-            return j.dump();
-        });
-
-    RegisterDecorator(
         "ostimnet_transient_cue",
         "Returns a JSON object describing any active one-shot transient reaction cue for this actor "
         "({\"hasCue\":bool,\"type\":\"...\",\"cue\":\"...\"}). Cleared automatically after the actor speaks.",
@@ -1097,83 +1020,36 @@ static bool EvaluatePreStartSexualSceneImpl(const std::vector<RE::FormID>& parti
     }
 
     // Build context JSON for the prompt template.
-    std::vector<uint32_t> participantFIDs;
-    participantFIDs.reserve(participantFormIDs.size());
     bool hasPlayer = false;
     auto* playerRef = RE::PlayerCharacter::GetSingleton();
     for (RE::FormID fid : participantFormIDs) {
-        participantFIDs.push_back(static_cast<uint32_t>(fid));
         if (playerRef && playerRef->GetFormID() == fid) hasPlayer = true;
     }
 
-    auto buildSetupActionCsv = [&](const char* phaseOrTag) -> std::string {
-        const char* raw = nullptr;
-        if (!participantFIDs.empty() && ONavGetSetupActions) {
-            raw = ONavGetSetupActions(participantFIDs.data(), static_cast<uint32_t>(participantFIDs.size()), "", phaseOrTag);
-        } else if (ONavGetAllActions) {
-            raw = ONavGetAllActions("sexual");
+    bool isMaleFemalePair = false;
+    if (participantFormIDs.size() == 2) {
+        bool hasMale = false;
+        bool hasFemale = false;
+        for (RE::FormID fid : participantFormIDs) {
+            auto* a = RE::TESForm::LookupByID<RE::Actor>(fid);
+            auto* base = a ? a->GetActorBase() : nullptr;
+            if (!base) continue;
+            if (base->GetSex() == RE::SEX::kMale)        hasMale   = true;
+            else if (base->GetSex() == RE::SEX::kFemale) hasFemale = true;
         }
-        if (!raw || raw[0] == '\0') return "";
-        try {
-            auto j = nlohmann::json::parse(raw, nullptr, /*allow_exceptions=*/false);
-            if (j.is_discarded() || !j.is_array()) return "";
-            std::string out;
-            for (const auto& item : j) {
-                if (!item.is_string()) continue;
-                const std::string& id = item.get_ref<const std::string&>();
-                if (id.rfind("cumon", 0) == 0 || id.rfind("3pp_", 0) == 0 ||
-                    id.rfind("ejaculation_on", 0) == 0 || id.rfind("facial", 0) == 0) continue;
-                if (!out.empty()) out += ", ";
-                out += id;
-            }
-            return out;
-        } catch (...) {
-            return "";
-        }
-    };
+        isMaleFemalePair = hasMale && hasFemale;
+    }
 
-    auto buildSetupPositionCsv = [&]() -> std::string {
-        const char* raw = nullptr;
-        if (!participantFIDs.empty() && ONavGetSetupPositions) {
-            raw = ONavGetSetupPositions(participantFIDs.data(), static_cast<uint32_t>(participantFIDs.size()), "");
-        } else if (ONavGetAllPositions) {
-            raw = ONavGetAllPositions();
-        }
-        if (!raw || raw[0] == '\0') return "";
-        try {
-            auto j = nlohmann::json::parse(raw, nullptr, /*allow_exceptions=*/false);
-            if (j.is_discarded() || !j.is_array()) return "";
-            std::string out;
-            for (const auto& item : j) {
-                if (!item.is_string()) continue;
-                const std::string& id = item.get_ref<const std::string&>();
-                if (id.empty() || id == "any" || id == "none") continue;
-                if (!out.empty()) out += ", ";
-                out += id;
-            }
-            return out;
-        } catch (...) {
-            return "";
-        }
-    };
-
-    bool phasesEnabled = OStimNet::Config::GetSingleton().EnableThreadPhases();
-    bool undressingEnabled = (hasPlayer
+    bool askUndress = (hasPlayer
         ? OStimNet::Config::GetSingleton().EnableUndressingPlayer()
-        : OStimNet::Config::GetSingleton().EnableUndressingNpc()) && (participantFIDs.size() == 2);
+        : OStimNet::Config::GetSingleton().EnableUndressingNpc()) && isMaleFemalePair;
 
     nlohmann::json ctx;
-    ctx["actors"]              = actorUUIDs;
-    ctx["actorNames"]          = OStimNet::FormatActorList(actorNameVec);
-    ctx["participant_count"]   = static_cast<int>(participantFormIDs.size());
-    ctx["reason"]              = reason;
-    ctx["phasesEnabled"]       = phasesEnabled;
-    ctx["undressingEnabled"]   = undressingEnabled;
-    ctx["foreplayActivities"]  = buildSetupActionCsv("foreplay");
-    ctx["oralActivities"]      = buildSetupActionCsv("oral");
-    ctx["sexActivities"]       = buildSetupActionCsv("sex");
-    ctx["allSexualActivities"] = buildSetupActionCsv("sexual");
-    ctx["availablePositions"]  = buildSetupPositionCsv();
+    ctx["actors"]            = actorUUIDs;
+    ctx["actorNames"]        = OStimNet::FormatActorList(actorNameVec);
+    ctx["participant_count"] = static_cast<int>(participantFormIDs.size());
+    ctx["reason"]            = reason;
+    ctx["askUndress"]        = askUndress;
 
     // Also inject flat slots in case the prompt template needs them.
     for (int i = 0; i < 5; ++i) {
@@ -1205,7 +1081,7 @@ static bool EvaluatePreStartSexualSceneImpl(const std::vector<RE::FormID>& parti
 
     auto callbackHolder = std::make_shared<std::function<void(const char*, int)>>();
 
-    *callbackHolder = [callbackHolder, nameToFormID, originalParticipants, hasPlayer, evalId,
+    *callbackHolder = [callbackHolder, nameToFormID, originalParticipants, askUndress, evalId, reason,
                        contextJson, promptName, llmVariant](const char* response, int success) {
         SKSE::log::info("EvaluatePreStartSexualScene callback: success={}", success);
 
@@ -1266,28 +1142,10 @@ static bool EvaluatePreStartSexualSceneImpl(const std::vector<RE::FormID>& parti
         }
         const nlohmann::json& scene = resp["scene"];
 
-        // Convert scene.activities array → comma-separated string for Papyrus.
-        std::string resolvedActivities;
-        if (scene.contains("activities") && scene["activities"].is_array()) {
-            for (const auto& a : scene["activities"]) {
-                if (!a.is_string()) continue;
-                if (!resolvedActivities.empty()) resolvedActivities += ',';
-                resolvedActivities += a.get<std::string>();
-            }
-        }
-
         std::string resolvedIntent = scene.value("intent", "");
         if (resolvedIntent.empty()) resolvedIntent = "lustful";
         std::string resolvedFurniture = scene.value("furniture", "");
         if (resolvedFurniture == "floor") resolvedFurniture = "";
-
-        std::string resolvedPosition = scene.value("sexualPosition", "");
-        if (resolvedPosition == "any" || resolvedPosition == "none") resolvedPosition = "";
-
-        std::string resolvedActivity = scene.value("sexualActivity", "");
-        if (resolvedActivity == "generic" || resolvedActivity == "none" || resolvedActivity == "any") {
-            resolvedActivity = "";
-        }
 
         auto mainFormIDs = resolveNames(scene, "mainActors");
         auto secFormIDs  = resolveNames(scene, "secondaryActors");
@@ -1302,32 +1160,18 @@ static bool EvaluatePreStartSexualSceneImpl(const std::vector<RE::FormID>& parti
         }
 
         std::size_t totalActors = mainFormIDs.size() + secFormIDs.size();
-
-        // Enforce phase-specific activity and position rules.
-        auto openingPhase = OStimNet::ResolvePreStartOpeningPhase(
-            OStimNavigatorAPI::IntentFromString(resolvedIntent),
-            totalActors,
-            hasPlayer,
-            resolvedFurniture);
-        if (openingPhase.has_value()) {
-            if (*openingPhase == OStimNet::SexualPhase::Undressing) {
-                resolvedActivity.clear();
-                resolvedPosition.clear();
-            } else if (*openingPhase == OStimNet::SexualPhase::Foreplay ||
-                       *openingPhase == OStimNet::SexualPhase::Oral) {
-                resolvedPosition.clear();
-            }
-        }
+        bool useUndress = askUndress && totalActors == 2 && resolvedFurniture.empty() &&
+                          scene.contains("undress") && scene["undress"].is_boolean() && scene["undress"].get<bool>();
 
         nlohmann::json result;
         result["originalParticipants"] = originalParticipants;
         result["intent"]               = resolvedIntent;
         result["furniture"]            = resolvedFurniture;
         result["evalId"]               = evalId;
-        result["sexualPosition"]       = resolvedPosition;
-        result["sexualActivities"]     = resolvedActivity;
+        result["undressMode"]          = useUndress ? "true" : "false";
         result["main"]                 = std::move(mainFormIDs);
         result["secondary"]            = std::move(secFormIDs);
+        result["reason"]               = resp.value("reason", reason);
         bool actorsExcluded = (totalActors < originalParticipants.size());
 
         // Build excluded FormID array: originalParticipants minus (main ∪ secondary).
@@ -1662,7 +1506,7 @@ bool EvaluateNonSexualScene(const std::vector<RE::FormID>& participantFormIDs, c
 
     auto callbackHolder = std::make_shared<std::function<void(const char*, int)>>();
 
-    *callbackHolder = [callbackHolder, nameToFormID, initiatorFormID, participantFormIDs, intent, activity, evalId,
+    *callbackHolder = [callbackHolder, nameToFormID, initiatorFormID, participantFormIDs, intent, activity, evalId, reason,
                        contextJson, promptName, llmVariant](const char* response, int success) {
         SKSE::log::info("EvaluateNonSexualScene callback: success={}", success);
 
@@ -1789,6 +1633,7 @@ bool EvaluateNonSexualScene(const std::vector<RE::FormID>& participantFormIDs, c
         result["secondary"]            = std::move(secondaryArr);
         result["originalParticipants"] = std::move(origParticipants);
         result["initiator"]            = static_cast<uint32_t>(initiatorFormID);
+        result["reason"]               = resp.value("reason", reason);
 
         std::string resultJson = result.dump();
         SKSE::log::info("EvaluateNonSexualScene: result built, result={}", resultJson);
@@ -1886,7 +1731,7 @@ static bool EvaluateJoinOngoingSexImpl(RE::FormID joinerFormID,
 
     auto callbackHolder = std::make_shared<std::function<void(const char*, int)>>();
 
-    *callbackHolder = [callbackHolder, nameToFormID, threadID, joinerFormID, currentParticipantFormIDs, evalId,
+    *callbackHolder = [callbackHolder, nameToFormID, threadID, joinerFormID, currentParticipantFormIDs, evalId, reason,
                        contextJson, promptName, llmVariant](const char* response, int success) {
         SKSE::log::info("EvaluateJoinOngoingSex callback: success={}", success);
 
@@ -1964,6 +1809,7 @@ static bool EvaluateJoinOngoingSexImpl(RE::FormID joinerFormID,
         result["intent"]             = scene.value("intent", "");
         result["main"]               = resolveNames(scene, "mainActors");
         result["secondary"]          = resolveNames(scene, "secondaryActors");
+        result["reason"]             = resp.value("reason", reason);
 
         // Guardrail: LLMs sometimes place all actors in mainActors and leave secondaryActors empty.
         // If secondary is empty and main has more than one actor, move the last main actor to secondary.
@@ -2132,7 +1978,7 @@ static bool EvaluateInviteToSexImpl(RE::FormID inviterFormID,
 
     auto callbackHolder = std::make_shared<std::function<void(const char*, int)>>();
 
-    *callbackHolder = [callbackHolder, nameToFormID, threadID, inviterFormID, inviteeFormIDs, currentParticipantFormIDs, evalId,
+    *callbackHolder = [callbackHolder, nameToFormID, threadID, inviterFormID, inviteeFormIDs, currentParticipantFormIDs, evalId, reason,
                        contextJson, promptName, llmVariant](const char* response, int success) {
 
         auto retryAction = [callbackHolder, promptName, llmVariant, contextJson]() {
@@ -2263,6 +2109,7 @@ static bool EvaluateInviteToSexImpl(RE::FormID inviterFormID,
         result["intent"]              = scene.value("intent", "");
         result["main"]                = std::move(mainArr);
         result["secondary"]           = std::move(secondaryArr);
+        result["reason"]              = resp.value("reason", reason);
 
         std::string resultJson = result.dump();
         SKSE::log::info("EvaluateInviteToSex: result built, threadID={}, result={}", threadID, resultJson);
@@ -2447,10 +2294,6 @@ bool EvaluateLocationScan(const std::string& contextJson,
 
         nlohmann::json result;
         result["intent"]           = scene.value("intent", "");
-        std::string sexPos         = scene.value("sexualPosition", "");
-        std::string sexAct         = scene.value("sexualActivity", "");
-        if (sexPos == "any" || sexPos == "generic" || sexPos == "none") sexPos.clear();
-        if (sexAct == "any" || sexAct == "generic" || sexAct == "none") sexAct.clear();
         result["main"]             = resolveNames(scene, "mainActors");
         result["secondary"]        = resolveNames(scene, "secondaryActors");
         result["furniture"]        = scene.value("furniture", "bed");
@@ -2466,7 +2309,6 @@ bool EvaluateLocationScan(const std::string& contextJson,
 
         std::size_t totalActors = result["main"].size() + result["secondary"].size();
 
-        // Enforce phase rules on activity/position for the resolved participants.
         bool hasPlayer = false;
         for (const auto& fidVal : result["main"]) {
             if (fidVal.is_number_unsigned() && fidVal.get<uint32_t>() == 0x14) hasPlayer = true;
@@ -2474,22 +2316,15 @@ bool EvaluateLocationScan(const std::string& contextJson,
         for (const auto& fidVal : result["secondary"]) {
             if (fidVal.is_number_unsigned() && fidVal.get<uint32_t>() == 0x14) hasPlayer = true;
         }
-        auto openingPhase = OStimNet::ResolvePreStartOpeningPhase(
-            OStimNavigatorAPI::IntentFromString(result["intent"].get<std::string>()),
-            totalActors,
-            hasPlayer,
-            result["furniture"].get<std::string>());
-        if (openingPhase.has_value()) {
-            if (*openingPhase == OStimNet::SexualPhase::Undressing) {
-                sexAct.clear();
-                sexPos.clear();
-            } else if (*openingPhase == OStimNet::SexualPhase::Foreplay ||
-                       *openingPhase == OStimNet::SexualPhase::Oral) {
-                sexPos.clear();
-            }
-        }
-        result["sexualPosition"]   = sexPos;
-        result["sexualActivities"] = sexAct;
+        const std::string resolvedFurn = result["furniture"].get<std::string>();
+        const bool undressingEnabled = hasPlayer
+            ? OStimNet::Config::GetSingleton().EnableUndressingPlayer()
+            : OStimNet::Config::GetSingleton().EnableUndressingNpc();
+        const bool useUndress = undressingEnabled && totalActors == 2 &&
+                                (resolvedFurn.empty() || resolvedFurn == "floor") &&
+                                scene.contains("undress") && scene["undress"].is_boolean() && scene["undress"].get<bool>();
+        result["undressMode"]      = useUndress ? "true" : "false";
+        result["reason"]           = resp.value("reason", "");
         std::size_t suggestedActorsCount = 0;
         if (scene.contains("mainActors") && scene["mainActors"].is_array()) suggestedActorsCount += scene["mainActors"].size();
         if (scene.contains("secondaryActors") && scene["secondaryActors"].is_array()) suggestedActorsCount += scene["secondaryActors"].size();
@@ -2521,132 +2356,27 @@ bool EvaluateLocationScan(const std::string& contextJson,
     return queued;
 }
 
-bool EvaluateScheduledSceneAdvance(int threadID, std::function<void()> onDone, bool forceChat) {
-    if (!forceChat && SkyrimNetDecisions::IsAvailable()) {
-        return SkyrimNetDecisions::EvaluateScheduledSceneAdvance(
-            threadID, onDone,
-            [threadID, onDone]() {
-                EvaluateScheduledSceneAdvance(threadID, onDone, /*forceChat=*/true);
-            });
-    }
-    if (!PublicSendCustomPromptToLLM) {
-        SKSE::log::warn("EvaluateScheduledSceneAdvance: PublicSendCustomPromptToLLM unavailable");
-        onDone();
-        return false;
-    }
-
-    // Validate thread is still alive before we waste an LLM round-trip.
+bool EvaluateScheduledSceneAdvance(int threadID, std::function<void()> onDone, bool /*forceChat*/) {
     if (!g_ostimThreadInterface || !g_ostimThreadInterface->IsThreadValid(static_cast<uint32_t>(threadID)) ||
-        !ThreadDataStore::GetSingleton().IsOStimNet(threadID)) {
-        SKSE::log::info("EvaluateScheduledSceneAdvance: thread {} is no longer valid, skipping", threadID);
+        !ThreadDataStore::GetSingleton().IsOStimNet(threadID) ||
+        !ThreadDataStore::GetSingleton().GetSexual(threadID).value_or(false)) {
+        SKSE::log::info("EvaluateScheduledSceneAdvance: thread {} invalid or non-sexual, skipping", threadID);
         onDone();
         return false;
     }
-
-    auto actors = ThreadDataStore::GetSingleton().GetActorPtrs(threadID);
-    if (actors.empty()) {
-        SKSE::log::warn("EvaluateScheduledSceneAdvance: thread {} has no actors", threadID);
+    if (ThreadDataStore::GetSingleton().IsUndressing(threadID)) {
+        SKSE::log::info("EvaluateScheduledSceneAdvance: thread {} is currently undressing, skipping", threadID);
         onDone();
         return false;
     }
-
-    nlohmann::json actorUUIDs = nlohmann::json::array();
-    std::vector<std::string> actorNameVec;
-    for (auto* actor : actors) {
-        if (!actor) continue;
-        uint64_t uuid = ActorToUUID(actor);
-        if (uuid != 0) {
-            actorUUIDs.push_back(uuid);
-            actorNameVec.push_back(ThreadDataStore::GetActorDisplayName(actor, ""));
-        }
-    }
-
-    nlohmann::json contextJson;
-    contextJson["actors"] = std::move(actorUUIDs);
-    contextJson["actorNames"] = OStimNet::FormatActorList(actorNameVec);
-    contextJson["intent"] = OStimNet::IntentToString(ThreadDataStore::GetSingleton().GetIntent(threadID));
-    contextJson["currentSceneDescription"] = OStimNet::GetSceneDescription(static_cast<uint32_t>(threadID));
-    contextJson["threadID"] = threadID;
-
-    std::string contextStr = contextJson.dump();
-    std::string promptName = "ostimnet_evaluations/ostimnet_evaluate_scene_advance";
-    std::string llmVariant = OStimNet::Config::GetSingleton().GmLlmVariant();
-
-    // Use shared_ptr so callback can capture itself for retry loop.
-    auto callbackHolder = std::make_shared<std::function<void(const char*, int)>>();
-    *callbackHolder = [threadID, onDone, promptName, llmVariant, contextStr, callbackHolder](const char* responseJsonStr, int success) {
-        // Re-verify thread is still valid.
-        if (!g_ostimThreadInterface || !g_ostimThreadInterface->IsThreadValid(static_cast<uint32_t>(threadID)) ||
-            !ThreadDataStore::GetSingleton().IsOStimNet(threadID)) {
-            SKSE::log::info("EvaluateScheduledSceneAdvance: thread {} ended or invalid during LLM wait", threadID);
-            onDone();
-            return;
-        }
-        auto sexual = ThreadDataStore::GetSingleton().GetSexual(threadID);
-        if (!sexual.value_or(false)) {
-            SKSE::log::info("EvaluateScheduledSceneAdvance: thread {} is no longer sexual", threadID);
-            onDone();
-            return;
-        }
-
-        auto retryFunc = [promptName, llmVariant, contextStr, callbackHolder]() {
-            PublicSendCustomPromptToLLM(promptName.c_str(), llmVariant.c_str(), contextStr.c_str(), *callbackHolder);
-        };
-
-        if (!success || !responseJsonStr) {
-            SKSE::log::error("EvaluateScheduledSceneAdvance: LLM request failed");
-            ShowLLMRetryModal("Game Master Scene Advance", "The LLM request failed or returned empty.", retryFunc, onDone);
-            return;
-        }
-
-        nlohmann::json resp = nlohmann::json::parse(responseJsonStr, nullptr, /*exceptions=*/false);
-        if (resp.is_discarded()) {
-            SKSE::log::warn("EvaluateScheduledSceneAdvance: raw response was not valid JSON, attempting sanitization");
-            std::string sanitized = JsonService::SanitizeLLMJson(responseJsonStr);
-            if (!sanitized.empty())
-                resp = nlohmann::json::parse(sanitized, nullptr, /*exceptions=*/false);
-        }
-
-        if (resp.is_discarded()) {
-            SKSE::log::error("EvaluateScheduledSceneAdvance: failed to parse response JSON: {}", responseJsonStr ? responseJsonStr : "(null)");
-            ShowLLMRetryModal("Game Master Scene Advance", "Failed to parse the LLM response.", retryFunc, onDone);
-            return;
-        }
-
-        if (resp.contains("scene") && resp["scene"].is_null()) {
-            SKSE::log::info("EvaluateScheduledSceneAdvance: LLM returned scene=null (no advance appropriate)");
-            onDone();
-            return;
-        }
-
-        if (!resp.contains("scene") || !resp["scene"].is_object()) {
-            SKSE::log::error("EvaluateScheduledSceneAdvance: response missing 'scene' object");
-            ShowLLMRetryModal("Game Master Scene Advance", "Response missing 'scene' object.", retryFunc, onDone);
-            return;
-        }
-
-        const auto& scene = resp["scene"];
-        std::string sexPos = scene.value("sexualPosition", "");
-        std::string sexAct = scene.value("sexualActivity", "");
-        if (sexPos == "any" || sexPos == "generic" || sexPos == "none" || sexPos == "hold") sexPos.clear();
-        if (sexAct == "any" || sexAct == "generic" || sexAct == "none" || sexAct == "hold") sexAct.clear();
-        nlohmann::json result;
-        result["threadID"] = threadID;
-        result["sexualPosition"] = sexPos;
-        result["sexualActivities"] = sexAct;
-
-        std::string jsonStr = result.dump();
-        SKSE::log::info("EvaluateScheduledSceneAdvance: success -> {}", jsonStr);
-        FireModEvent("ostimnet_scene_change_schedule_finished", jsonStr.c_str(), 1.0f);
-        onDone();
-    };
-
-    bool queued = PublicSendCustomPromptToLLM(promptName.c_str(), llmVariant.c_str(), contextStr.c_str(), *callbackHolder);
-    if (!queued) {
-        SKSE::log::warn("EvaluateScheduledSceneAdvance: PublicSendCustomPromptToLLM returned false");
-        onDone();
-    }
-    return queued;
+    nlohmann::json result;
+    result["threadID"] = threadID;
+    result["reason"]   = "Scheduled progression: shift to a fresh pose or next natural stage fitting recent dialogue and mood.";
+    std::string jsonStr = result.dump();
+    SKSE::log::info("EvaluateScheduledSceneAdvance: triggering RAG scene advance for thread {}", threadID);
+    FireModEvent("ostimnet_scene_change_schedule_finished", jsonStr.c_str(), 1.0f);
+    onDone();
+    return true;
 }
 
 bool EvaluatePulloutDecision(int threadID, bool forceChat) {

@@ -36,21 +36,8 @@ string Function GetThreadIntent(int ThreadID) global native
 Function SetPulloutDecision(Actor akActor, string decision) global native
 
 
-; Returns the current sexual phase name for a thread: "undressing", "foreplay", "oral", or "sex".
-; Returns "" if phase tracking is disabled for this thread (e.g. dom/aggressive intent,
-; or the EnableThreadPhases config setting is off).
-string Function GetThreadPhase(int ThreadID) global native
-
-; Returns a comma-separated list of OStim activity keywords for the thread's current phase,
-; suitable for passing as the activity filter in TTON_SceneSearch.SceneSexSearch().
-; Returns "" if phase tracking is disabled for this thread.
-string Function GetThreadPhaseActivityKeywords(int ThreadID) global native
-
-; Returns the first phase name for the given intent ("undressing", "foreplay", "oral", or "sex"),
-; applying the EnableUndressingPlayer / EnableUndressingNpc config so Undressing is skipped
-; when it is disabled for this thread type.
-; Returns "" if the intent has no phase sequence (e.g. "platonic", or phases disabled for it).
-string Function GetInitialPhaseByIntent(string intent, bool isPlayerThread) global native
+; Returns true if the thread is currently in its opening undressing sequence.
+bool Function IsThreadUndressing(int ThreadID) global native
 
 ; Returns the main-actor array stored for the given thread.
 ; Returns an empty array if the thread is not found or has no main actors set.
@@ -125,7 +112,7 @@ string Function BuildSpectatorFledEventJson(Actor akSpectator) global native
 ; Returns 1 if the task was queued successfully, 0 on failure.
 ; When the LLM finishes, fires mod event "ostimnet_sexual_evaluation_finished":
 ;   strArg = stringified JSON (numArg=1.0 only):
-;     { "intent": "...", "sexualPosition": "...", "sexualActivities": "...",
+;     { "intent": "...", "furniture": "...", "undressMode": "true"|"false",
 ;       "main": [formId, ...], "secondary": [formId, ...],
 ;       "originalParticipants": [formId, ...] }
 ;   numArg = 1.0  scene resolved successfully
@@ -193,23 +180,32 @@ int Function ShowConfirmationModal(string actionType, Actor[] mainActors, Actor[
 ;    1 = blocked (cooldown still active, action should be skipped)
 int Function CheckAndSetActionCooldown(string actionType, Actor[] actors) global native
 
-; Returns true if asPosition is a canonical position name or a known alias (case-insensitive).
-; Use this to validate user/LLM-supplied position strings before passing them to OStim APIs.
-bool Function IsValidPosition(string asPosition) global native
-
-; Scans the provided scene-tag array and returns the first canonical sexual-position
-; string found (e.g. "missionary", "doggystyle"). Returns "" if no position tag is present.
-string Function GetSexualPositionFromTags(string[] tags) global native
-
-; Returns comma-separated OStim action types/tags to blacklist so higher-phase scenes
-; do not match when searching for a foreplay or oral activity. Returns "" for intercourse/unrestricted.
-string Function GetActionBlacklistForActivity(string asActivity) global native
-
 ; Builds a tton_event JSON payload for a spectator_added event.
 ; threadID is resolved from the spectator's tracked entry; msg is built from actor display names;
 ; skipTrigger is taken from the plugin's mute setting. Returns "" if the spectator is not tracked.
 ; Returns the JSON string ready to pass to SkyrimNetApi.RegisterEvent.
 string Function BuildSpectatorAddedEventJson(Actor spectator) global native
+
+;==========================================================================
+; Scene RAG Search Natives (Latent + Post-Undress Prefetch)
+;==========================================================================
+
+; Asynchronously generates a scene query from recent dialogue/thoughts/context, embeds it,
+; and searches OStimNavigator's Scene RAG index with hard constraints and relaxation ladder.
+; Suspends only the calling Papyrus fiber (never blocks the Skyrim game thread).
+; Returns the winning OStim scene ID, or "" when RAG is disabled/unavailable or no scene matches.
+string Function SearchSceneRAG(Actor[] akActors, Actor[] akMainActors, Actor akInitiator, string asParamsJson, string asReasoning = "") global native
+
+; Pre-fires the post-undress RAG query + embedding in the background while undressing plays
+; so ConsumePostUndressScene resolves with zero wait when undressing finishes.
+Function PrefetchPostUndressScene(int aiThreadID, Actor[] akActors, string asIntent) global native
+
+; Consumes the prefetched post-undress RAG query (or awaits it if still in flight) and returns
+; the chosen post-undress scene ID, or "" on fallback.
+string Function ConsumePostUndressScene(int aiThreadID, Actor[] akSortedActors, string asIntent) global native
+
+; Clears any pending post-undress prefetch for a thread (e.g. if undressing was interrupted).
+Function ClearPrefetchedPostUndressScene(int aiThreadID) global native
 
 
 ;==========================================================================

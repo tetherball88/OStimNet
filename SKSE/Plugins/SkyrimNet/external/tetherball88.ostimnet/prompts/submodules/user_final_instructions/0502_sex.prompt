@@ -92,7 +92,14 @@
     {% if ostimNetSettings.bodyPartSizeCues and not isSolo and currentScene and currentScene.activeBodyParts and length(currentScene.activeBodyParts) > 0 %}
     {{ render_template("helpers\\ostimnet_sex_body_parts") }}
     {% endif %}
-    {% if ostimNetSettings.internalClimaxPromptCue and not isSolo %}
+    {% set _inVaginalSex = false %}
+    {% if currentScene and currentScene.vaginalActors and length(currentScene.vaginalActors) > 0 %}
+        {% set _selfVagId = to_string(npc.UUID) %}
+        {% for _va in currentScene.vaginalActors %}
+            {% if to_string(_va) == _selfVagId %}{% set _inVaginalSex = true %}{% endif %}
+        {% endfor %}
+    {% endif %}
+    {% if ostimNetSettings.internalClimaxPromptCue and not isSolo and _inVaginalSex %}
         **Conception & Pregnancy Awareness (Subtle Background Context):**
         - **Stay in the physical moment:** Do NOT fixate on, repeatedly mention, or bring up pregnancy, babies, or pulling out in every response. The overwhelming focus MUST remain on the immediate physical sensations, pleasure, touch, breathlessness, and intimacy of the current position. Conception risk is passive background knowledge — it should only surface occasionally as a fleeting thought, or when climax and finishing inside is imminent or directly addressed.
         {% if npcData.isFemale %}

@@ -1,16 +1,42 @@
 customCategory: TTON_CategoryManage
 name: ManageIntimateScenes
-description: "Actions to manage ongoing sex - change position, change pace, change intent, invite others, ask to pullout or allow to finish inside, stop sex"
+description: "{{render_template(\"ostimnet_actions/ostimnet_action_manage_intimate_scenes\")}}"
 enabled: true
 parameterMapping:
   - type: dynamic
     name: intent
-    description: What you intended to do when selected this action. For example, switch to doggy style, slow down the pace, or invite character A to join speaking npc's sex.
+    description: State the exact physical change taking place compared to the current animation — always prioritize and describe any new position, sexual act, orientation/gaze, or physical contact narrated or requested by either partner before any speed/pace adjustment.
 eligibilityRules:
   - conditions:
-      - decoratorName: is_sex_scene_position_change_available
+      - decoratorName: is_rag_sex_scene_change_available
         arguments:
           - currentActor
         comparisonOperator: ==
         expectedValue: "available"
-
+      - decoratorName: is_sex_scene_pace_change_available
+        arguments:
+          - currentActor
+        comparisonOperator: ==
+        expectedValue: "available"
+      - decoratorName: is_sex_scene_intent_change_available
+        arguments:
+          - currentActor
+        comparisonOperator: ==
+        expectedValue: "available"
+      - decoratorName: is_invite_to_your_sex_available
+        arguments:
+          - currentActor
+        comparisonOperator: ==
+        expectedValue: "available"
+      - decoratorName: is_pullout_decision_available
+        arguments:
+          - currentActor
+        comparisonOperator: ==
+        expectedValue: "available"
+      - decoratorName: is_stop_sex_available
+        arguments:
+          - currentActor
+        comparisonOperator: ==
+        expectedValue: "available"
+    logicalOperator: "OR"
+    required: true

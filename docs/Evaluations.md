@@ -25,9 +25,9 @@ Once an action is initiated or an event occurs, OStimNet's Game Master takes ove
 
 ### Pre-Start Sexual Evaluation (`ostimnet_evaluate_prestart_sexual`)
 When a sexual scene is initiated by an AI action (e.g. `StartNewSex`), this evaluation runs before the scene actually begins.
+- **Intent & Furniture:** Determines the encounter intent and nearby furniture (or open floor).
 - **Willingness Filter:** Checks if all proposed actors are truly willing given the determined intent and their personality profiles.
-- **Role Assignment:** Divides the willing participants into `mainActors` and `secondaryActors` based on the intent's dynamic (e.g. initiators vs responders, dominant vs submissive).
-- **Scene Details:** Selects the initial sexual position and specific activity (foreplay, oral, sex) that narratively fits the participants.
+- **Role Assignment & Undressing:** Divides the willing participants into `mainActors` and `secondaryActors` based on the intent's dynamic (e.g. initiators vs responders, dominant vs submissive) and decides whether to begin with an undressing sequence. The initial animation itself is selected via semantic RAG search.
 
 ### External Sexual Thread Evaluation (`ostimnet_evaluate_external_sexual_thread`)
 Runs when a sexual scene is started by an external source (another mod, or the player directly through OStim), rather than by the AI. 
@@ -44,14 +44,13 @@ Used as an automated fallback when the receiving partner in a vaginal intercours
 ### Location Scan Evaluation (`ostimnet_scan_location`)
 Used by the [Location Scan](./Config.md#location-scan) feature when the player enters a new area [or using hotkey](./Config.md#location-scan-hotkey).
 - **Organic Encounters:** Evaluates all nearby NPCs to see if a plausible intimate encounter would organically occur right now, without any direct initiation.
-- **Comprehensive Setup:** Determines intent, participants, roles, position, and furniture.
+- **Comprehensive Setup:** Determines intent, participants, roles, and furniture (with the starting animation selected via RAG).
 - **Priority:** Prioritizes NPC life. The player is evaluated equally alongside other NPCs, not automatically included unless an NPC has a genuine reason to pursue them.
 
-### Scene Advancement Evaluation (`ostimnet_evaluate_scene_advance`)
-Used by the scheduled [AI Scene Advancement](./Config.md#ai-scene-advancement) feature (if enabled in settings).
-- **Periodic Checks:** Runs on a timer while a scene is active.
-- **Natural Progression:** Chooses the next sexual position and/or activity that naturally advances the scene, avoiding repeating the current state.
-- **Phase Awareness:** Takes into account the current Thread Phase (if enabled) to ensure the scene progresses logically.
+### Semantic RAG Scene Selection & Reranking (`ostimnet_generate_scene_query` + `ostimnet_rerank_scene_candidates`)
+Used for initial starts, mid-scene changes (`ChangeSexScene`), scheduled [AI Scene Advancement](./Config.md#ai-scene-advancement), post-undress transitions, care scenes, and post-climax afterglow.
+- **Stage 1 (Vector Recall):** Generates a concise pose-by-pose query from recent dialogue, NPC thoughts, ongoing scene, and transition goal, embeds it via SkyrimNet, and retrieves the Top-K actor/anatomy/furniture/intent-compatible candidates from OStim Navigator's ABTT-centered embedding index.
+- **Stage 2 (Jev Reranking):** Evaluates those Top-K candidate descriptions directly against the real recent dialogue, NPC thoughts, and transition goal via Jev Decisions to pick the closest animation without hardcoded keyword rules or phase locks.
 
 ### Invite to Sex Evaluation (`ostimnet_evaluate_invite_to_sex`)
 Runs when an actor in an ongoing scene invites bystanders to join (`InviteToYourSex`).
