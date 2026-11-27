@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "ScheduledEvalService.h"
+#include "AfterglowService.h"
 #include "Config.h"
 #include "ThreadRegistry.h"
 #include "SkyrimNetIntegration.h"
@@ -154,11 +155,13 @@ void ScheduledEvalService::StopLoop() {
 void ScheduledEvalService::RunLoop() {
     SKSE::log::info("ScheduledEvalService: background loop started");
     auto lastCheckTime = std::chrono::steady_clock::now();
+    auto lastTickTime  = lastCheckTime;
+    int  tickCounter   = 0;
 
     while (m_running) {
         {
             std::unique_lock<std::mutex> lock(m_mutex);
-            if (m_cv.wait_for(lock, std::chrono::seconds(5), [this] { return !m_running; })) {
+            if (m_cv.wait_for(lock, std::chrono::seconds(1), [this] { return !m_running; })) {
                 break; // m_running became false
             }
         }
@@ -171,9 +174,25 @@ void ScheduledEvalService::RunLoop() {
             }
         }
 
+        auto now = std::chrono::steady_clock::now();
+        auto tickDt = now - lastTickTime;
+        lastTickTime = now;
+
+        auto* mainSingleton = RE::Main::GetSingleton();
+        auto* uiSingleton   = RE::UI::GetSingleton();
+        bool isGamePaused   = (uiSingleton && uiSingleton->GameIsPaused()) ||
+                              (mainSingleton && !mainSingleton->GetRuntimeData().gameActive);
+
+        // 1-second tick for crisp post-climax afterglow timers & NPC auto-end.
+        AfterglowService::GetSingleton().Tick(activeThreads, isGamePaused, tickDt);
+
+        if (++tickCounter < 5) {
+            continue;
+        }
+        tickCounter = 0;
+
         PulloutService::GetSingleton().CheckActiveThreads(activeThreads);
 
-        auto now = std::chrono::steady_clock::now();
         int intervalSecs = Config::GetSingleton().ScheduledEvalIntervalSeconds();
 
         for (int threadID : activeThreads) {
@@ -197,10 +216,6 @@ void ScheduledEvalService::RunLoop() {
                 // Don't count time spent while the game is paused (menu open, etc.).
                 // Slide the timer forward on every paused tick so the interval only
                 // measures active gameplay time.
-                auto* mainSingleton = RE::Main::GetSingleton();
-                auto* uiSingleton   = RE::UI::GetSingleton();
-                bool isGamePaused   = (uiSingleton && uiSingleton->GameIsPaused()) ||
-                                      (mainSingleton && !mainSingleton->GetRuntimeData().gameActive);
                 if (isGamePaused) {
                     auto overlapStart = std::max(m_lastSceneChange[threadID], lastCheckTime);
                     if (now > overlapStart) {

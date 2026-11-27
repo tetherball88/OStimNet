@@ -9,7 +9,6 @@
 #include "api/OstimNG-API-Thread.h"
 #include "api/OStimNavigator_PublicAPI.h"
 #include "Config.h"
-#include "SexualPhase.h"
 
 namespace OStimNet {
 
@@ -399,33 +398,23 @@ public:
     }
 
     // =========================================================================
-    // Sexual encounter phase (updated at thread start and on scene changes)
+    // Undressing state (true while a thread is running its opening undress)
     // =========================================================================
 
-    std::optional<SexualPhase> GetSexualPhase(int threadID) const {
+    bool IsUndressing(int threadID) const {
         std::lock_guard<std::recursive_mutex> lock(_mutex);
         auto it = _threads.find(threadID);
-        if (it == _threads.end()) return std::nullopt;
-        // Non-sexual threads always report no phase.
-        if (!it->second.sexual.value_or(false)) return std::nullopt;
-        return it->second.sexualPhase;
+        if (it == _threads.end()) return false;
+        if (!it->second.sexual.value_or(false)) return false;
+        return it->second.isUndressing;
     }
 
-    void SetSexualPhase(int threadID, SexualPhase phase) {
+    void SetUndressing(int threadID, bool undressing) {
         std::lock_guard<std::recursive_mutex> lock(_mutex);
         auto it = _threads.find(threadID);
         if (it == _threads.end()) return;
-        SKSE::log::info("ThreadRegistry: thread {} SetSexualPhase -> {}", threadID, SexualPhaseToName(phase));
-        it->second.sexualPhase = phase;
-    }
-
-    // Returns comma-separated activity keywords for the thread's current phase,
-    // or an empty string if phase tracking is disabled for this thread.
-    std::string GetSexualPhaseActivityKeywords(int threadID) const {
-        std::lock_guard<std::recursive_mutex> lock(_mutex);
-        auto it = _threads.find(threadID);
-        if (it == _threads.end() || !it->second.sexualPhase.has_value()) return "";
-        return SexualPhaseToActivityKeywordString(*it->second.sexualPhase);
+        SKSE::log::info("ThreadRegistry: thread {} SetUndressing -> {}", threadID, undressing);
+        it->second.isUndressing = undressing;
     }
 
     // Returns true if the player character is one of the actors in this thread.
@@ -471,106 +460,19 @@ public:
         return std::nullopt;
     }
 
-    // Computes the starting sexual phase for a newly-started thread, applying all
-    // relevant config checks:
-    //   - EnableThreadPhases (global toggle)          → nullopt if disabled
-    //   - Intent phase list empty                      → nullopt
-    //   - EnableUndressingPlayer / EnableUndressingNpc → skips Undressing if off
-    //   - 2-actor requirement and no-furniture / must-be-standing requirement
-    //
-    // Returns the resolved starting SexualPhase, or nullopt if phase tracking
-    // is disabled or not applicable for this thread. Does NOT call SetSexualPhase;
-    // the caller is responsible for storing the result.
-    //
+    // Returns true if a newly-started sexual thread opens on the standing-apart
+    // undressing stub ("OStim2PStandingApartMF").
     // Must be called from the SKSE game thread; reads the OStim API for scene info.
-    std::optional<SexualPhase> ResolveStartingPhase(int threadID) const {
-        if (!Config::GetSingleton().EnableThreadPhases()) return std::nullopt;
-
-        // Non-sexual threads never get phase tracking.
+    bool ResolveStartsUndressing(int threadID) const {
         auto sexual = GetSexual(threadID);
-        if (!sexual.value_or(false)) return std::nullopt;
-
-        Intent intent = GetIntent(threadID);
-        const auto& phaseList = IntentToPhaseList(intent);
-        if (phaseList.empty()) return std::nullopt;
-
-        // Undressing config check.
-        bool isPlayerThread = IsPlayerThread(threadID);
-        bool undressingEnabled = isPlayerThread
-            ? Config::GetSingleton().EnableUndressingPlayer()
-            : Config::GetSingleton().EnableUndressingNpc();
-        SKSE::log::info("ThreadRegistry: ResolveStartingPhase thread={} undressingEnabled={}",
-            threadID, undressingEnabled);
-
-        // Undressing only makes sense for exactly 2 standing MF actors with no furniture.
-        if (undressingEnabled) {
-            const auto& actorPtrs = GetActorPtrs(threadID);
-            bool twoActors = (actorPtrs.size() == 2);
-            if (!twoActors) {
-                SKSE::log::info("ThreadRegistry: thread {} has {} actors, disabling undressing",
-                    threadID, actorPtrs.size());
-            }
-            bool mfPair = false;
-            if (twoActors) {
-                bool hasMale   = false;
-                bool hasFemale = false;
-                for (auto* a : actorPtrs) {
-                    auto* base = a ? a->GetActorBase() : nullptr;
-                    if (!base) continue;
-                    if (base->GetSex() == RE::SEX::kMale)        hasMale   = true;
-                    else if (base->GetSex() == RE::SEX::kFemale) hasFemale = true;
-                }
-                mfPair = hasMale && hasFemale;
-                if (!mfPair) {
-                    SKSE::log::info("ThreadRegistry: thread {} actors are not a male+female pair, disabling undressing",
-                        threadID);
-                }
-            }
-            bool noFurniture = true;
-            if (g_ostimThreadInterface) {
-                const char* curScene = g_ostimThreadInterface->GetCurrentSceneID(
-                    static_cast<uint32_t>(threadID));
-                if (curScene) {
-                    if (ONavSceneHasFurniture && ONavSceneHasFurniture(curScene)) {
-                        SKSE::log::info("ThreadRegistry: thread {} scene {} has furniture, disabling undressing",
-                            threadID, curScene);
-                        noFurniture = false;
-                    } else if (ONavSceneHasActorWithTag && !ONavSceneHasActorWithTag(curScene, "standing")) {
-                        SKSE::log::info("ThreadRegistry: thread {} scene {} has no 'standing' actor, disabling undressing",
-                            threadID, curScene);
-                        noFurniture = false;
-                    }
-                }
-            }
-            if (!twoActors || !mfPair || !noFurniture) undressingEnabled = false;
-        }
-
-        size_t startIdx = 0;
-        if (!undressingEnabled &&
-            phaseList[0] == SexualPhase::Undressing &&
-            phaseList.size() > 1) {
-            startIdx = 1;
-        }
-
-        SexualPhase resolved = phaseList[startIdx];
-        if (g_ostimThreadInterface) {
-            const char* curScene = g_ostimThreadInterface->GetCurrentSceneID(
-                static_cast<uint32_t>(threadID));
-            auto detected = DetectPhaseFromSceneID(curScene);
-            if (detected.has_value()) {
-                int resIdx = GetPhaseIndex(intent, resolved);
-                int detIdx = GetPhaseIndex(intent, *detected);
-                if (detIdx >= 0 && detIdx > resIdx) {
-                    SKSE::log::info(
-                        "ThreadRegistry: ResolveStartingPhase thread={} advancing phase {} -> {} from starting scene '{}'",
-                        threadID, SexualPhaseToName(resolved), SexualPhaseToName(*detected),
-                        curScene ? curScene : "");
-                    resolved = *detected;
-                }
+        if (!sexual.value_or(false)) return false;
+        if (g_ostimThreadInterface && g_ostimThreadInterface->IsThreadValid(static_cast<uint32_t>(threadID))) {
+            const char* curScene = g_ostimThreadInterface->GetCurrentSceneID(static_cast<uint32_t>(threadID));
+            if (curScene && std::string_view(curScene) == "OStim2PStandingApartMF") {
+                return true;
             }
         }
-
-        return resolved;
+        return false;
     }
 
     // =========================================================================
@@ -1178,8 +1080,8 @@ public:
             SKSE::log::info("ThreadRegistry: CopyStateForContinuation same-ID restart, no override, checking for joiners");
         }
 
-        // Copy sexual phase & encounter timeline — continuation always inherits predecessor's history.
-        nw.sexualPhase = old.sexualPhase;
+        // Copy undressing state & encounter timeline — continuation always inherits predecessor's history.
+        nw.isUndressing = old.isUndressing;
         if (oldThreadID != newThreadID) {
             nw.playerCrimeGoldAtStart = old.playerCrimeGoldAtStart;
             nw.crimeGoldSnapshotted   = old.crimeGoldSnapshotted;
@@ -1187,6 +1089,7 @@ public:
             nw.lastSceneDescription   = old.lastSceneDescription;
             nw.lastPaceTier           = old.lastPaceTier;
             nw.timeline               = old.timeline;
+            nw.visitedSceneIDs        = old.visitedSceneIDs;
             nw.pendingContextNote     = old.pendingContextNote;
             nw.transitionGen          = old.transitionGen + 1;
             nw.lastCommentAt          = old.lastCommentAt;
@@ -1226,8 +1129,25 @@ public:
                 }
             }
 
-            // secondaryActors = inherited + newly joined actors.
-            std::vector<RE::Actor*> secondary = old.secondaryActors;
+            // Build current FormID set so actors removed during continuation are pruned.
+            std::unordered_set<uint32_t> newFormIDs;
+            for (auto* a : nw.actors.ptrs) {
+                if (a) newFormIDs.insert(a->GetFormID());
+            }
+
+            // Prune departed actors from mainActors.
+            nw.mainActors.erase(
+                std::remove_if(nw.mainActors.begin(), nw.mainActors.end(),
+                               [&newFormIDs](RE::Actor* a) { return !a || !newFormIDs.count(a->GetFormID()); }),
+                nw.mainActors.end());
+
+            // secondaryActors = remaining inherited + newly joined actors.
+            std::vector<RE::Actor*> secondary;
+            for (auto* a : old.secondaryActors) {
+                if (a && newFormIDs.count(a->GetFormID())) {
+                    secondary.push_back(a);
+                }
+            }
             for (auto* a : nw.actors.ptrs) {
                 SKSE::log::info("ThreadRegistry: CopyStateForContinuation checking actor {} ({:08X}) for joiner status",
                     GetActorDisplayName(a), a ? a->GetFormID() : 0);
@@ -1258,7 +1178,7 @@ public:
         state.intent                   = Intent::Unset;
         state.intentHasBeenSet         = false;
         state.sexual.reset();
-        state.sexualPhase.reset();
+        state.isUndressing             = false;
         state.isOStimNet               = false;
         state.mainActors.clear();
         state.secondaryActors.clear();
@@ -1278,6 +1198,7 @@ public:
         state.lastSceneDescription.clear();
         state.lastPaceTier.clear();
         state.timeline.clear();
+        state.visitedSceneIDs.clear();
         state.pendingContextNote.clear();
         state.capturedPhysicalTraits.clear();
         ++state.transitionGen;
@@ -1298,6 +1219,8 @@ public:
         state.lastSceneDescription = baseDesc;
         state.lastPaceTier         = paceTier;
         state.timeline.clear();
+        state.visitedSceneIDs.clear();
+        RecordVisitedSceneUnlocked(state.visitedSceneIDs, sceneID);
         state.pendingContextNote.clear();
         state.capturedPhysicalTraits.clear();
         ++state.transitionGen;
@@ -1325,6 +1248,7 @@ public:
         state.lastSceneID          = sceneID;
         state.lastSceneDescription = baseDesc;
         state.lastPaceTier         = paceTier;
+        RecordVisitedSceneUnlocked(state.visitedSceneIDs, sceneID);
         rec.generation             = ++state.transitionGen;
 
         if (!baseDesc.empty()) {
@@ -1369,6 +1293,7 @@ public:
         state.lastSceneID          = newSceneID;
         state.lastSceneDescription = newBaseDesc;
         state.lastPaceTier         = paceTier;
+        RecordVisitedSceneUnlocked(state.visitedSceneIDs, newSceneID);
         rec.generation             = ++state.transitionGen;
 
         if (!joinSummary.empty()) {
@@ -1430,6 +1355,12 @@ public:
         std::lock_guard<std::recursive_mutex> lock(_mutex);
         auto it = _threads.find(threadID);
         return it != _threads.end() ? it->second.lastSceneID : std::string{};
+    }
+
+    std::vector<std::string> GetVisitedSceneIDs(int threadID) const {
+        std::lock_guard<std::recursive_mutex> lock(_mutex);
+        auto it = _threads.find(threadID);
+        return it != _threads.end() ? it->second.visitedSceneIDs : std::vector<std::string>{};
     }
 
     std::string GetLastSceneDescription(int threadID) const {
@@ -1662,8 +1593,8 @@ private:
         bool                    crimeGoldSnapshotted   = false;
         std::chrono::steady_clock::time_point pendingSince;
 
-        // --- sexual phase (nullopt = phases disabled for this thread) ---
-        std::optional<SexualPhase> sexualPhase;
+        // --- undressing state ---
+        bool                    isUndressing     = false;
 
         // --- existing fields ---
         ActorEntry              actors;
@@ -1696,6 +1627,7 @@ private:
         std::string                lastSceneDescription;
         std::string                lastPaceTier;
         std::vector<TimelineEntry> timeline;
+        std::vector<std::string>   visitedSceneIDs;
         std::string                pendingContextNote;
         uint64_t                   transitionGen = 0;
         std::chrono::steady_clock::time_point lastCommentAt{};
@@ -1767,6 +1699,16 @@ private:
             }
         }
         return out;
+    }
+
+    static void RecordVisitedSceneUnlocked(std::vector<std::string>& visited, const std::string& sceneID) {
+        if (sceneID.empty()) return;
+        std::string lower = sceneID;
+        std::transform(lower.begin(), lower.end(), lower.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (std::find(visited.begin(), visited.end(), lower) == visited.end()) {
+            visited.push_back(std::move(lower));
+        }
     }
 
     static constexpr size_t kMaxTimelineEntries = 24;

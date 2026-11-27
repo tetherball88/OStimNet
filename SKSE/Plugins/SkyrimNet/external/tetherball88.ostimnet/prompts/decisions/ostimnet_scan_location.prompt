@@ -2,7 +2,7 @@
    Step 1: Select an initiating NPC (or `none` if no scene is supported right now).
    Step 2: Given the initiator, select the primary partner (`solo`, `none`, or a candidate), sexual intent, and furniture.
    Step 3: Given (initiator, partner_1, intent), decide whether a 3rd participant (`partner_2`) is also part of the encounter (`none` or a candidate).
-   Step 4: For the selected 1–3 participants and confirmed intent, evaluate partner consent, main/secondary role combinations, activity, and position. #}
+   Step 4: For the selected 1–3 participants and confirmed intent, evaluate partner consent, main/secondary role combinations, and optional undressing. #}
 
 [ state scene_context ]
     Location: {{ location }}
@@ -51,11 +51,6 @@
 
         #### Role Definitions for `{{ intent }}`
         {{ render_template("ostimnet_intents\\ostimnet_intents_roles_conditional") }}
-
-        {% if length(activities) > 1 %}
-            #### Activity Preferences for `{{ intent }}`
-            {{ render_template("ostimnet_intents\\ostimnet_intents_preferences") }}
-        {% endif %}
     {% endif %}
 [ end state ]
 
@@ -167,24 +162,12 @@
         [ end question ]
     {% endif %}
 
-    {% if length(activities) > 1 %}
-        [ question activity choice ]
-            Select the opening{% if openingPhase == "foreplay" %} foreplay{% elif openingPhase == "oral" %} oral{% elif openingPhase == "sex" %} intercourse{% else %} sexual{% endif %} activity for this `{{ intent }}` encounter based on `recent_events` and the participants' preferences.
+    {% if askUndress %}
+        [ question undress noul ]
+            Should {{ actorNames }} begin with a dedicated undressing sequence where they take off their clothes first before sexual contact, based on `recent_events`, the `{{ intent }}` mood, and the urgency of the moment?
             [ criteria ]
-                {% for act in activities -%}
-                    {{ act.id }}: {{ act.desc }}
-                {% endfor -%}
-            [ end criteria ]
-        [ end question ]
-    {% endif %}
-
-    {% if length(positions) > 1 %}
-        [ question position choice ]
-            Select the opening physical position that best fits `recent_events`, the `{{ intent }}` intent, and the participants' personalities.
-            [ criteria ]
-                {% for pos in positions -%}
-                    {{ pos.id }}: {{ pos.desc }}
-                {% endfor -%}
+                true: Unhurried, sensual, teasing, or deliberate buildup where taking time to undress each other first fits naturally
+                false: Urgent, heated, rough, spontaneous, or immediate encounter where they go straight into physical sexual contact without a separate undressing sequence
             [ end criteria ]
         [ end question ]
     {% endif %}

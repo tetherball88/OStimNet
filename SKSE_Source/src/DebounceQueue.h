@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "AfterglowService.h"
 #include "Config.h"
 #include "ModEventDispatch.h"
 #include "ThreadRegistry.h"
@@ -65,9 +66,10 @@ public:
     // =========================================================================
     // Callback types
     // =========================================================================
-    using SceneChangeCb = std::function<void(int threadID, const std::string& sceneID, bool fromEndFlush)>;
-    using ClimaxCb      = std::function<void(int threadID, const ClimaxBatchData&, bool suppressReaction)>;
-    using SpeedChangeCb = std::function<void(int threadID, int32_t speed, bool fromEndFlush)>;
+    using SceneChangeCb    = std::function<void(int threadID, const std::string& sceneID, bool fromEndFlush)>;
+    using ClimaxCb         = std::function<void(int threadID, const ClimaxBatchData&, bool suppressReaction)>;
+    using SpeedChangeCb    = std::function<void(int threadID, int32_t speed, bool fromEndFlush)>;
+    using ThreadEndGraceCb = std::function<void(int threadID)>;
 
     // Fires ostimnet_remove_spectator for the given spectator (game-thread only).
     static void FireRemoveSpectatorEvent(RE::FormID spectatorID, RE::FormID targetActorFormID, int threadID) {
@@ -88,13 +90,15 @@ public:
         }
     }
 
-    DebounceQueue(SceneChangeCb sceneChangeCb,
-                  ClimaxCb      climaxCb,
-                  SpeedChangeCb speedChangeCb,
+    DebounceQueue(SceneChangeCb    sceneChangeCb,
+                  ClimaxCb         climaxCb,
+                  SpeedChangeCb    speedChangeCb,
+                  ThreadEndGraceCb threadEndGraceCb,
                   GetActiveThreadsFunc getActiveThreads)
         : _sceneChangeCb(std::move(sceneChangeCb))
         , _climaxCb(std::move(climaxCb))
         , _speedChangeCb(std::move(speedChangeCb))
+        , _threadEndGraceCb(std::move(threadEndGraceCb))
         , _getActiveThreads(std::move(getActiveThreads))
     {}
 
@@ -219,6 +223,32 @@ public:
     }
 
     // =========================================================================
+    // Thread end grace period API
+    // =========================================================================
+
+    // Schedule a deferred thread-end callback after `grace` (default 5s).
+    // If a continuation starts in time, call CancelThreadEndGrace(threadID).
+    void PostThreadEndGrace(int threadID, std::chrono::milliseconds grace = std::chrono::seconds(5)) {
+        std::lock_guard<std::mutex> lk(_mutex);
+        _pendingThreadEndGrace.insert(threadID);
+        RescheduleUnderLock({EventType::ThreadEndGrace, threadID}, grace);
+    }
+
+    // Cancel a pending thread-end grace timer. Returns true if one was pending.
+    bool CancelThreadEndGrace(int threadID) {
+        std::lock_guard<std::mutex> lk(_mutex);
+        bool erased = _pendingThreadEndGrace.erase(threadID) > 0;
+        CancelUnderLock({EventType::ThreadEndGrace, threadID});
+        return erased;
+    }
+
+    // Returns true if any thread is currently waiting in its stop grace period.
+    bool HasPendingThreadEnds() const {
+        std::lock_guard<std::mutex> lk(_mutex);
+        return !_pendingThreadEndGrace.empty();
+    }
+
+    // =========================================================================
     // Cancel all pending debounced events for a thread (no firing).
     // Call from HandleEnd when you want to suppress stale events without firing.
     // Normally you want FlushSceneChange + FlushClimax instead.
@@ -228,10 +258,12 @@ public:
         _pendingSceneID.erase(threadID);
         _pendingClimax.erase(threadID);
         _pendingSpeed.erase(threadID);
+        _pendingThreadEndGrace.erase(threadID);
         _proximityPaused.erase(threadID);
         CancelUnderLock({EventType::SceneChange, threadID});
         CancelUnderLock({EventType::Climax, threadID});
         CancelUnderLock({EventType::SpeedChange, threadID});
+        CancelUnderLock({EventType::ThreadEndGrace, threadID});
     }
 
     // =========================================================================
@@ -254,6 +286,16 @@ public:
         _active.store(false, std::memory_order_relaxed);
         _cv.notify_one();
         if (_thread.joinable()) _thread.join();
+        {
+            std::lock_guard<std::mutex> lk(_mutex);
+            while (!_queue.empty()) _queue.pop();
+            _currentGeneration.clear();
+            _pendingSceneID.clear();
+            _pendingClimax.clear();
+            _pendingSpeed.clear();
+            _pendingThreadEndGrace.clear();
+            _proximityPaused.clear();
+        }
         // Reset faction resolution flag for next Start()
         _factionsResolved = false;
         SKSE::log::info("DebounceQueue: stopped");
@@ -267,7 +309,7 @@ private:
     // Priority queue internals
     // -------------------------------------------------------------------------
 
-    enum class EventType : uint8_t { SceneChange, Climax, SpeedChange, SpectatorScan, ProximityCheck };
+    enum class EventType : uint8_t { SceneChange, Climax, SpeedChange, ThreadEndGrace, SpectatorScan, ProximityCheck };
 
     struct EventKey {
         EventType type;
@@ -310,9 +352,10 @@ private:
     SceneChangeCb        _sceneChangeCb;
     ClimaxCb             _climaxCb;
     SpeedChangeCb        _speedChangeCb;
+    ThreadEndGraceCb     _threadEndGraceCb;
     GetActiveThreadsFunc _getActiveThreads;
 
-    std::mutex              _mutex;
+    mutable std::mutex      _mutex;
     std::condition_variable _cv;
     std::thread             _thread;
     std::atomic<bool>       _active{false};
@@ -325,6 +368,7 @@ private:
     std::unordered_map<int, std::string>   _pendingSceneID;
     std::unordered_map<int, PendingClimax> _pendingClimax;
     std::unordered_map<int, int32_t>       _pendingSpeed;
+    std::unordered_set<int>                _pendingThreadEndGrace;
 
     struct ProximityPauseState { bool wasInAutoMode; };
     std::unordered_map<int, ProximityPauseState> _proximityPaused;
@@ -437,6 +481,8 @@ private:
                         fd.speed = sit->second;
                         _pendingSpeed.erase(sit);
                     }
+                } else if (entry.type == EventType::ThreadEndGrace) {
+                    _pendingThreadEndGrace.erase(entry.threadID);
                 } else if (entry.type == EventType::SpectatorScan) {
                     // Self-reschedule the periodic scan while still under the lock.
                     ScheduleNextScanUnderLock();
@@ -480,6 +526,10 @@ private:
                 SKSE::log::info("DebounceQueue: thread {} speed change debounce resolved (speed={})",
                                 fd.threadID, fd.speed);
                 _speedChangeCb(fd.threadID, fd.speed, /*fromEndFlush=*/false);
+                break;
+            case EventType::ThreadEndGrace:
+                SKSE::log::info("DebounceQueue: thread {} stop grace period expired", fd.threadID);
+                _threadEndGraceCb(fd.threadID);
                 break;
             case EventType::SpectatorScan:
                 PerformScan();
@@ -717,11 +767,15 @@ private:
                     _proximityPaused.erase(tid);
                 }
 
-                if (wasAutoMode) {
-                    DispatchStartAutoMode(tid);
+                if (!AfterglowService::GetSingleton().IsInAfterglow(tid)) {
+                    if (wasAutoMode) {
+                        DispatchStartAutoMode(tid);
+                    }
+                    ScheduledEvalService::GetSingleton().ResumeThread(tid);
+                    SKSE::log::info("DebounceQueue: proximity pause ended for thread {}, autoMode restored", tid);
+                } else {
+                    SKSE::log::info("DebounceQueue: proximity pause ended for thread {} (in afterglow — keeping paused)", tid);
                 }
-                ScheduledEvalService::GetSingleton().ResumeThread(tid);
-                SKSE::log::info("DebounceQueue: proximity pause ended for thread {}, autoMode restored", tid);
             }
         }
     }

@@ -10,8 +10,8 @@
 #include "src/EventPayloadBuilder.h"
 #include "src/LocationScanService.h"
 #include "src/PulloutService.h"
+#include "src/RagSceneSearchService.h"
 #include "src/Config.h"
-#include "src/SexualPhase.h"
 #include "src/ui/ThreadSetupModal.h"
 
 namespace OStimNet::Papyrus::PapyrusFunctions {
@@ -453,48 +453,10 @@ static void RegisterLatentFixed(RE::BSScript::IVirtualMachine* vm,
         return RE::BSFixedString(OStimNet::IntentToString(intent));
     }
 
-    // Papyrus native: string Function GetThreadPhase(int threadID) global
-    // Returns the current sexual phase name for a thread ("undressing", "foreplay", "oral", "sex").
-    // Returns "" if phase tracking is disabled for this thread (e.g. dom/aggressive intent,
-    // or EnableThreadPhases is off).
-    RE::BSFixedString GetThreadPhase(RE::StaticFunctionTag*, int32_t threadID) {
-        auto phase = OStimNet::ThreadDataStore::GetSingleton().GetSexualPhase(threadID);
-        if (!phase.has_value()) return RE::BSFixedString("");
-        return RE::BSFixedString(OStimNet::SexualPhaseToName(*phase));
-    }
-
-    // Papyrus native: string Function GetThreadPhaseActivityKeywords(int threadID) global
-    // Returns a comma-separated list of OStim activity keywords for the thread's current phase,
-    // suitable for passing as the activity filter in SceneSexSearch.
-    // Returns "" if phase tracking is disabled for this thread.
-    RE::BSFixedString GetThreadPhaseActivityKeywords(RE::StaticFunctionTag*, int32_t threadID) {
-        std::string kw = OStimNet::ThreadDataStore::GetSingleton().GetSexualPhaseActivityKeywords(threadID);
-        return RE::BSFixedString(kw.c_str());
-    }
-
-    // Papyrus native: string Function GetInitialPhaseByIntent(string intent, bool isPlayerThread) global
-    // Returns the first phase name for the given intent ("undressing", "foreplay", "oral", or "sex"),
-    // applying the EnableUndressingPlayer / EnableUndressingNpc config so Undressing is skipped
-    // when it is disabled for this thread type.
-    // Returns "" if the intent has no phase list (e.g. "platonic", or phases disabled for that intent).
-    RE::BSFixedString GetInitialPhaseByIntent(RE::StaticFunctionTag*, RE::BSFixedString intent, bool isPlayerThread) {
-        if (!OStimNet::Config::GetSingleton().EnableThreadPhases()) return RE::BSFixedString("");
-        OStimNet::Intent intentEnum = OStimNet::IntentFromString(ToLower(intent.c_str()));
-        const auto& list = OStimNet::IntentToPhaseList(intentEnum);
-        if (list.empty()) return RE::BSFixedString("");
-
-        // Respect the undressing config: if the first phase is Undressing but undressing
-        // is disabled for this thread type, advance to the next phase.
-        size_t startIdx = 0;
-        if (list[0] == OStimNet::SexualPhase::Undressing) {
-            bool undressingEnabled = isPlayerThread
-                ? OStimNet::Config::GetSingleton().EnableUndressingPlayer()
-                : OStimNet::Config::GetSingleton().EnableUndressingNpc();
-            if (!undressingEnabled && list.size() > 1)
-                startIdx = 1;
-        }
-
-        return RE::BSFixedString(OStimNet::SexualPhaseToName(list[startIdx]));
+    // Papyrus native: bool Function IsThreadUndressing(int threadID) global
+    // Returns true if the thread is currently in its opening undressing sequence.
+    bool IsThreadUndressing(RE::StaticFunctionTag*, int32_t threadID) {
+        return OStimNet::ThreadDataStore::GetSingleton().IsUndressing(threadID);
     }
 
     // Papyrus native: Function SetThreadIntent(int threadID, string intent, Actor[] mainActors) global
@@ -511,43 +473,6 @@ static void RegisterLatentFixed(RE::BSScript::IVirtualMachine* vm,
             threadID,
             ToLower(intent.c_str()),
             std::move(mainActors));
-    }
-
-    // Papyrus native: bool Function IsValidPosition(string asPosition) global
-    // Returns true if asPosition is a canonical position name or a known alias.
-    // Case-insensitive. Use this to validate user/LLM-supplied position strings
-    // before passing them to SceneSexSearch or OStim APIs.
-    bool IsValidPosition(RE::StaticFunctionTag*, RE::BSFixedString position) {
-        std::string lower = ToLower(position.c_str());
-        std::string resolved;
-        bool valid = OStimNavigatorAPI::ResolvePosition(lower, resolved);
-        SKSE::log::trace("PapyrusFunctions: IsValidPosition '{}' -> {} (resolved='{}')", lower, valid, resolved);
-        return valid;
-    }
-
-    // Papyrus native: string Function GetSexualPositionFromTags(string[] tags) global
-    // Scans the provided scene-tag array and returns the first canonical sexual-position
-    // string found (e.g. "missionary", "doggystyle"). Returns "" if no position tag is present.
-    RE::BSFixedString GetSexualPositionFromTags(RE::StaticFunctionTag*, std::vector<std::string> tags) {
-        for (const std::string& raw : tags) {
-            size_t first = 0;
-            size_t last = raw.size();
-            auto isWs = [](unsigned char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
-            while (first < last && isWs(static_cast<unsigned char>(raw[first]))) ++first;
-            while (last > first && isWs(static_cast<unsigned char>(raw[last - 1]))) --last;
-            std::string tag = raw.substr(first, last - first);
-            std::transform(tag.begin(), tag.end(), tag.begin(), [](unsigned char c) { return std::tolower(c); });
-            std::string resolved;
-            if (OStimNavigatorAPI::ResolvePosition(tag, resolved))
-                return RE::BSFixedString(resolved.c_str());
-        }
-        return RE::BSFixedString("");
-    }
-
-    // Papyrus native: string Function GetActionBlacklistForActivity(string asActivity) global
-    RE::BSFixedString GetActionBlacklistForActivity(RE::StaticFunctionTag*, RE::BSFixedString activity) {
-        std::string blacklist = OStimNet::GetActionBlacklistForActivity(activity.c_str());
-        return RE::BSFixedString(blacklist.c_str());
     }
 
     // Papyrus native: string Function BuildSpectatorAddedEventJson(Actor spectator) global native
@@ -631,6 +556,99 @@ static void RegisterLatentFixed(RE::BSScript::IVirtualMachine* vm,
         OStimNet::Config::GetSingleton().SetMutedSession(akMuted);
     }
 
+    // Papyrus latent native:
+    // string Function SearchSceneRAG(Actor[] akActors, Actor[] akMainActors, Actor akInitiator, string asParamsJson, string asReasoning = "") global native
+    RE::BSScript::LatentStatus SearchSceneRAG(
+        RE::BSScript::Internal::VirtualMachine* vm,
+        RE::VMStackID stackID,
+        RE::StaticFunctionTag*,
+        std::vector<RE::Actor*> actors,
+        std::vector<RE::Actor*> mainActors,
+        RE::Actor* initiator,
+        RE::BSFixedString paramsJson,
+        RE::BSFixedString reasoning) {
+        OStimNet::RagSearchRequestParams params;
+        params.actors     = std::move(actors);
+        params.mainActors = std::move(mainActors);
+        params.initiator  = initiator;
+        params.reasoning  = reasoning.c_str() ? reasoning.c_str() : "";
+
+        const char* rawJson = paramsJson.c_str();
+        if (rawJson && rawJson[0] != '\0') {
+            // Papyrus BSFixedString interning can alter case of "true"/"false" -> "TRUE"/"False";
+            // normalize unquoted literals to lowercase before JSON parsing.
+            std::string normalizedJson(rawJson);
+            bool inQuotes = false;
+            for (size_t i = 0; i < normalizedJson.size(); ++i) {
+                if (normalizedJson[i] == '"' && (i == 0 || normalizedJson[i - 1] != '\\')) {
+                    inQuotes = !inQuotes;
+                } else if (!inQuotes) {
+                    normalizedJson[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(normalizedJson[i])));
+                }
+            }
+
+            auto readBoolField = [](const nlohmann::json& obj, const char* key, bool def) -> bool {
+                auto it = obj.find(key);
+                if (it == obj.end()) return def;
+                if (it->is_boolean()) return it->get<bool>();
+                if (it->is_number_integer()) return it->get<int>() != 0;
+                if (it->is_string()) {
+                    const std::string& s = it->get_ref<const std::string&>();
+                    return _stricmp(s.c_str(), "true") == 0 || s == "1";
+                }
+                return def;
+            };
+
+            auto j = nlohmann::json::parse(normalizedJson, nullptr, /*allow_exceptions=*/false);
+            if (!j.is_discarded() && j.is_object()) {
+                params.alreadySorted  = readBoolField(j, "alreadySorted", false);
+                params.mode           = ToLower(j.value("mode", std::string("sex")).c_str());
+                params.furnitureType  = ToLower(j.value("furniture", std::string("")).c_str());
+                params.forceFurniture = readBoolField(j, "forceFurn", false);
+                params.activity       = ToLower(j.value("activity", std::string("")).c_str());
+                params.intent         = ToLower(j.value("intent", std::string("")).c_str());
+                params.isStart        = readBoolField(j, "isStart", false);
+                params.isGroupJoin    = readBoolField(j, "isGroupJoin", false);
+                params.threadID       = j.value("threadID", -1);
+            } else {
+                SKSE::log::warn("PapyrusFunctions::SearchSceneRAG: invalid paramsJson '{}'", rawJson);
+            }
+        }
+
+        return OStimNet::RagSceneSearchService::GetSingleton().SearchSceneLatent(
+            vm, stackID, std::move(params));
+    }
+
+    // Papyrus native: Function PrefetchPostUndressScene(int aiThreadID, Actor[] akActors, string asIntent) global native
+    void PrefetchPostUndressScene(
+        RE::StaticFunctionTag*,
+        int32_t threadID,
+        std::vector<RE::Actor*> actors,
+        RE::BSFixedString intent) {
+        OStimNet::RagSceneSearchService::GetSingleton().PrefetchPostUndressScene(
+            threadID, actors, intent.c_str() ? intent.c_str() : "");
+    }
+
+    // Papyrus latent native:
+    // string Function ConsumePostUndressScene(int aiThreadID, Actor[] akSortedActors, string asIntent) global native
+    RE::BSScript::LatentStatus ConsumePostUndressScene(
+        RE::BSScript::Internal::VirtualMachine* vm,
+        RE::VMStackID stackID,
+        RE::StaticFunctionTag*,
+        int32_t threadID,
+        std::vector<RE::Actor*> sortedActors,
+        RE::BSFixedString intent) {
+        return OStimNet::RagSceneSearchService::GetSingleton().ConsumePostUndressSceneLatent(
+            vm, stackID, threadID, sortedActors, intent.c_str() ? intent.c_str() : "");
+    }
+
+    // Papyrus native: Function ClearPrefetchedPostUndressScene(int aiThreadID) global native
+    void ClearPrefetchedPostUndressScene(
+        RE::StaticFunctionTag*,
+        int32_t threadID) {
+        OStimNet::RagSceneSearchService::GetSingleton().ClearPrefetchedPostUndressScene(threadID);
+    }
+
     bool Register(RE::BSScript::IVirtualMachine* vm) {
         vm->RegisterFunction("SetPulloutDecision", "OStimNet", SetPulloutDecision);
         vm->RegisterFunction("ShowThreadRolesModal", "OStimNet", ShowThreadRolesModal);
@@ -663,13 +681,8 @@ static void RegisterLatentFixed(RE::BSScript::IVirtualMachine* vm,
         vm->RegisterFunction("JsonGetActor", "OStimNet", JsonGetActor);
         RegisterLatentFixed<int32_t>(vm, "ShowConfirmationModal", "OStimNet", ShowConfirmationModal);
         vm->RegisterFunction("CheckAndSetActionCooldown", "OStimNet", CheckAndSetActionCooldown);
-        vm->RegisterFunction("IsValidPosition", "OStimNet", IsValidPosition);
-        vm->RegisterFunction("GetSexualPositionFromTags", "OStimNet", GetSexualPositionFromTags);
-        vm->RegisterFunction("GetActionBlacklistForActivity", "OStimNet", GetActionBlacklistForActivity);
         vm->RegisterFunction("GetThreadIntent", "OStimNet", GetThreadIntent);
-        vm->RegisterFunction("GetThreadPhase", "OStimNet", GetThreadPhase);
-        vm->RegisterFunction("GetThreadPhaseActivityKeywords", "OStimNet", GetThreadPhaseActivityKeywords);
-        vm->RegisterFunction("GetInitialPhaseByIntent", "OStimNet", GetInitialPhaseByIntent);
+        vm->RegisterFunction("IsThreadUndressing", "OStimNet", IsThreadUndressing);
         vm->RegisterFunction("SetThreadIntent", "OStimNet", SetThreadIntent);
         vm->RegisterFunction("ClaimThread", "OStimNet", ClaimThread);
         vm->RegisterFunction("ConfirmThread", "OStimNet", ConfirmThread);
@@ -677,7 +690,11 @@ static void RegisterLatentFixed(RE::BSScript::IVirtualMachine* vm,
         vm->RegisterFunction("GetMainActors", "OStimNet", GetMainActors);
         vm->RegisterFunction("GetSecondaryActors", "OStimNet", GetSecondaryActors);
         vm->RegisterFunction("BuildSpectatorFledEventJson", "OStimNet", BuildSpectatorFledEventJson);
-        SKSE::log::info("PapyrusDecorators: registered ToggleMute, IsMuted, SetMuted, GetSceneDescription, GetActorListString, Log, SetThreadContinuation, OcumApplied, OcumSquirt, GetSpectatorTarget, EvaluatePreStartSexualScene, EvaluateNonSexualScene, JsonGetString, JsonGetInt, JsonGetFloat, JsonGetBool, JsonArrayLength, ShowConfirmationModal, CheckAndSetActionCooldown, GetSexualPositionFromTags, GetThreadIntent, SetThreadIntent, ShowThreadRolesModal, ClaimThread, ConfirmThread on OStimNet.");
+        RegisterLatentFixed<RE::BSFixedString>(vm, "SearchSceneRAG", "OStimNet", SearchSceneRAG);
+        vm->RegisterFunction("PrefetchPostUndressScene", "OStimNet", PrefetchPostUndressScene);
+        RegisterLatentFixed<RE::BSFixedString>(vm, "ConsumePostUndressScene", "OStimNet", ConsumePostUndressScene);
+        vm->RegisterFunction("ClearPrefetchedPostUndressScene", "OStimNet", ClearPrefetchedPostUndressScene);
+        SKSE::log::info("PapyrusDecorators: registered OStimNet native functions successfully.");
         return true;
     }
 

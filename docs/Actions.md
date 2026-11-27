@@ -65,12 +65,12 @@ An NPC who is not in a scene joins an existing active sex scene as a full partic
 
 These actions are only available to NPCs who are already active participants in a sex scene. 🎭
 
-### 🔄 ChangeSexScenePosition
+### 🔄 ChangeSexScene
 
-Switches the current sex scene to a different position, activity, or both! Either parameter can be omitted to keep the current value. 🤸
+Switches the current sex scene to match a requested, narrated, or agreed change in physical position, sexual act, orientation/gaze, or physical contact/grip! Powered by natural-language semantic RAG search in OStim Navigator + Jev reranking. 🤸
 
 **Eligibility Requirements:**
-- 🎭 Actor is in an active sexual scene
+- 🎭 Actor is in an active sexual scene (not currently undressing)
 - ⏳ Action is not on cooldown
 
 ---

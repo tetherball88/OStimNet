@@ -1,5 +1,5 @@
 {% set speakingNpc = decnpc(npc.UUID) %}
-{{speakingNpc.name}} changes sex pace/intensity. Use when explicitly requesting speed/intensity change, NOT for moans or dirty talk.
+{{speakingNpc.name}} changes sex pace/intensity while staying in the exact same position and sexual act. Use ONLY when explicitly requesting a speed/intensity change with no change to position, sexual act, orientation, or physical contact — NEVER pick ChangeSexScenePace if the exchange introduces a different position, sexual act, or contact compared to the current animation (pick ChangeSexScene instead, even if the intent mentions pace), and NOT for moans or dirty talk.
 {% set speedDirection = ostimnet_sex_pace_direction(npc.UUID) %}
 {% if speedDirection == "both" %}
     Speed can be increased or decreased. Use "increase" to speed up and "decrease" to slow down.

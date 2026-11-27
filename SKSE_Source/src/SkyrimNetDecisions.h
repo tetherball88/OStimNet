@@ -65,20 +65,13 @@ bool EvaluateLocationScan(
     uint64_t scanGen,
     std::function<void()> fallbackToChat);
 
-// 7. Scheduled / manual scene advance evaluation
-//    Template: prompts/decisions/ostimnet_evaluate_scene_advance.prompt
-bool EvaluateScheduledSceneAdvance(
-    int threadID,
-    std::function<void()> onDone,
-    std::function<void()> fallbackToChat);
-
-// 8. Pullout decision evaluation (near-climax vaginal sex)
+// 7. Pullout decision evaluation (near-climax vaginal sex)
 //    Template: prompts/decisions/ostimnet_evaluate_pullout_decision.prompt
 bool EvaluatePulloutDecision(
     int threadID,
     std::function<void()> fallbackToChat);
 
-// 9. Mid-scene speaker selection (when 2+ non-player participants are in the thread)
+// 8. Mid-scene speaker selection (when 2+ non-player participants are in the thread)
 //    Template: prompts/decisions/ostimnet_select_transition_speaker.prompt
 //    Resolves immediately with 0 LLM calls when <= 1 non-player actor is present.
 //    Never displays a blocking retry modal; silently falls back to SelectSpeakerActor on error.

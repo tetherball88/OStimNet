@@ -32,7 +32,7 @@ extern "C" {
 // =============================================================================
 
 /**
- * Returns the runtime API version (currently 12).
+ * Returns the runtime API version (currently 16).
  * Version history: 2 = action registration, 3 = data queries + UUID + config,
  *                  4 = diary queries,
  *                  5 = decorator registration + event callbacks + memory creation,
@@ -40,7 +40,8 @@ extern "C" {
  *                  7 = save unique ID + world knowledge CRUD,
  *                  8 = send custom prompt to LLM,
  *                  9 = per-actor world knowledge for prompt enrichment,
- *                  12 = send custom decision to LLM (Jev).
+ *                  12 = send custom decision to LLM (Jev),
+ *                  16 = text embedding producer info + async batch/query embeddings.
  */
 inline int (*PublicGetVersion)() = nullptr;
 
@@ -178,6 +179,42 @@ inline bool (*PublicSendCustomDecisionToLLM)(
     std::function<void(const char* answer, const char* resultJson, int success)> callback) = nullptr;
 
 // =============================================================================
+// Text Embeddings (v16+)
+// =============================================================================
+
+/**
+ * Query the active embedding producer's fingerprint and vector dimension.
+ *
+ * @param outFingerprint     Optional buffer for the null-terminated producer fingerprint string
+ *                           (pass nullptr with fingerprintBufSize == 0 to probe readiness/dimension only).
+ * @param fingerprintBufSize Size of outFingerprint in bytes (256 bytes is ample).
+ * @param outDimension       Optional pointer to receive the vector dimension (> 0 on success, 0 on failure).
+ * @return true if SkyrimNet's embedding service is initialized and healthy (and buffer fit if provided).
+ */
+inline bool (*PublicGetEmbeddingProducerInfo)(
+    char* outFingerprint,
+    size_t fingerprintBufSize,
+    int* outDimension) = nullptr;
+
+/**
+ * Asynchronously embed one or more UTF-8 strings into L2-normalized float32 unit vectors on a
+ * SkyrimNet worker thread.
+ *
+ * @param texts     Array of `count` null-terminated UTF-8 strings (`nullptr` treated as ""). Copied before return.
+ * @param count     Number of strings (1 .. 1024).
+ * @param isQuery   true to apply the model's query prefix; false to apply its passage/document prefix.
+ * @param callback  Called on a worker thread with `(flatVectors, outCount, dim, fingerprint, success)`.
+ *                  Do NOT call game-thread-only RE:: functions directly from it.
+ * @return true if validated and queued; false on immediate failure (callback not invoked).
+ */
+inline bool (*PublicEmbedTextsAsync)(
+    const char* const* texts,
+    size_t count,
+    bool isQuery,
+    std::function<void(const float* flatVectors, size_t outCount, size_t dim, const char* fingerprint, int success)>
+        callback) = nullptr;
+
+// =============================================================================
 // Initialization
 // =============================================================================
 
@@ -305,6 +342,16 @@ inline bool FindFunctions() {
                     const char*, const char*, int,
                     std::function<void(const char*, const char*, int)>)>(
                     GetProcAddress(hDLL, "PublicSendCustomDecisionToLLM"));
+            }
+
+            // v16+ functions: Text Embeddings
+            if (version >= 16) {
+                PublicGetEmbeddingProducerInfo = reinterpret_cast<bool(*)(char*, size_t, int*)>(
+                    GetProcAddress(hDLL, "PublicGetEmbeddingProducerInfo"));
+                PublicEmbedTextsAsync = reinterpret_cast<bool(*)(
+                    const char* const*, size_t, bool,
+                    std::function<void(const float*, size_t, size_t, const char*, int)>)>(
+                    GetProcAddress(hDLL, "PublicEmbedTextsAsync"));
             }
         }
         return true;

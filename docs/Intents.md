@@ -91,23 +91,15 @@ Roles affect more than labelling — the LLM uses them when deciding how they sp
 
 ---
 
-## Positions & Activities
+## Semantic Scene Selection (RAG)
 
-OStimNet tracks two things about the current animation: the **sexual position** (e.g., missionary, doggy, cowgirl) and the **activity** (e.g., vaginalsex, blowjob, cunnilingus, foreplay, analsex). These are read from OStim's scene tags.
+Instead of rigid progression phases or tag-only lookups, OStimNet selects animations using natural-language semantic RAG powered by OStim Navigator and SkyrimNet:
 
-The position and activity are used when:
+- **Starting a thread** — after pre-start evaluation locks in intent, willing participants, roles, and furniture, RAG picks an opening animation matching the dialogue and dynamic.
+- **Changing a thread** — the [ChangeSexScene](Actions.md#changesexscene) action resolves any requested or narrated shift in position, sexual act, orientation/gaze, or physical contact across all compatible OStim animations for the current participants, furniture, and intent.
+- **AI Thread Advancement** — when enabled (see [Config.md#ai-scene-advancement](Config.md#ai-scene-advancement)), OStimNet periodically advances active scenes via RAG, avoiding repeating the current animation.
 
-- **Starting a thread** — the AI picks a starting position and activity that fit the intent and the participants' personalities.
-- **Changing a thread** — the [ChangeSexScenePosition](Actions.md#changesexsceneposition) action selects from currently available positions and activities in the OStim scene graph. Only positions reachable from the current scene are offered.
-- **AI Thread Advancement** — the Game Master picks a new position and activity on a timer, avoiding repeating the current one (see [Config.md#ai-scene-advancement](Config.md#ai-scene-advancement)).
-
-Available positions at any moment depend on what OStim Navigator has connected to the current scene node. OStimNet can't jump to a position that has no navigation path from where the scene currently is.
-
----
-
-## Thread Phases
-
-Depending on the intent, sexual encounters can progress gradually through logical stages (undressing → foreplay → oral → sex). For a detailed breakdown of how phases work and how they map to intents, see [Phases.md](Phases.md).
+Hard structural constraints (actor count, sex/anatomy requirements, furniture compatibility, and intent rules) are always enforced by OStim Navigator before ranking candidates.
 
 ---
 

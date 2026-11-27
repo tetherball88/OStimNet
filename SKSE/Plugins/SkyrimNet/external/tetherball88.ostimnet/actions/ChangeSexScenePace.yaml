@@ -18,9 +18,4 @@ eligibilityRules:
         arguments:
           - currentActor
         comparisonOperator: ==
-        expectedValue: available
-  - conditions:
-      - decoratorName: currentTime
-        comparisonOperator: ==
-        expectedValue: ""
-    logicalOperator: OR
+        expectedValue: "available"

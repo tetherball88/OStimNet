@@ -339,6 +339,13 @@ inline int (*ONavGetScenePhaseRank)(const char* sceneId) = nullptr;
  */
 #ifndef OSTIMNAVIGATOR_BUILDING
 inline const char* (*ONavFindPulloutScene)(const char* sceneId, uint32_t threadId, int giverPos, int receiverPos) = nullptr;
+inline const char* (*ONavFindPulloutSceneRAG)(const char* sceneId, uint32_t threadId, int giverPos, int receiverPos, const float* queryVector, uint32_t queryDim) = nullptr;
+inline const char* (*ONavSearchSceneRAG)(const char* constraintsJson, const float* queryVector, uint32_t queryDim) = nullptr;
+inline const char* (*ONavSearchScenesTopKRAG)(const char* constraintsJson, const float* queryVector, uint32_t queryDim, uint32_t maxCandidates) = nullptr;
+inline void (*ONavRecordRagSelection)(const char* sceneId) = nullptr;
+inline bool (*ONavIsSceneClimaxStage)(const char* sceneId) = nullptr;
+inline bool (*ONavIsRagReady)() = nullptr;
+inline void (*ONavTriggerRagSync)() = nullptr;
 #endif
 
 /**
@@ -423,6 +430,27 @@ inline bool ONavFindFunctions() {
 
     ONavFindPulloutScene = reinterpret_cast<const char*(*)(const char*, uint32_t, int, int)>(
         GetProcAddress(hDLL, "ONavFindPulloutScene"));
+
+    ONavFindPulloutSceneRAG = reinterpret_cast<const char*(*)(const char*, uint32_t, int, int, const float*, uint32_t)>(
+        GetProcAddress(hDLL, "ONavFindPulloutSceneRAG"));
+
+    ONavSearchSceneRAG = reinterpret_cast<const char*(*)(const char*, const float*, uint32_t)>(
+        GetProcAddress(hDLL, "ONavSearchSceneRAG"));
+
+    ONavSearchScenesTopKRAG = reinterpret_cast<const char*(*)(const char*, const float*, uint32_t, uint32_t)>(
+        GetProcAddress(hDLL, "ONavSearchScenesTopKRAG"));
+
+    ONavRecordRagSelection = reinterpret_cast<void(*)(const char*)>(
+        GetProcAddress(hDLL, "ONavRecordRagSelection"));
+
+    ONavIsSceneClimaxStage = reinterpret_cast<bool(*)(const char*)>(
+        GetProcAddress(hDLL, "ONavIsSceneClimaxStage"));
+
+    ONavIsRagReady = reinterpret_cast<bool(*)()>(
+        GetProcAddress(hDLL, "ONavIsRagReady"));
+
+    ONavTriggerRagSync = reinterpret_cast<void(*)()>(
+        GetProcAddress(hDLL, "ONavTriggerRagSync"));
 
     return ONavBuildSceneDescription != nullptr;
 }
