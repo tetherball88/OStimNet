@@ -1,5 +1,34 @@
 # Changelog
 
+## v2.10.0
+
+### Added
+
+- **Smarter AI Scene Selection (Semantic Search)** — Completely overhauled how OStimNet picks animations. Instead of relying on rigid phase locks and basic tag matching, the AI now reads your recent conversation, character thoughts, furniture, and scene mood to find the animation that best matches what you and the NPCs actually asked for—including posture, facing direction, and specific acts:
+  - When a scene opens with undressing, the next animation is prepared in the background while clothes come off so the transition happens smoothly with minimal delay.
+  - Added a **RAG scene query LLM variant** setting under *General* (defaults to `meta` for fast 1–2 actor scenes, automatically switching to your Fast LLM variant for 3+ actor group scenes).
+  - **Updated requirements:** Requires **OStim Navigator v2.5.0+** and an up-to-date **SkyrimNet** build with text embeddings support.
+- **Post-Climax Afterglow** — After climax, scenes can now wind down naturally into a calm, non-sexual cuddle, hug, kiss, or resting pose matched to where and how the characters are positioned instead of abruptly ending or jumping back into sex:
+  - Respects your existing OStim *End on Orgasm* settings, optionally asks for confirmation on player scenes (with a *"Don't ask again in this thread"* checkbox), automatically ends NPC-only afterglow after a configurable timer, and cleanly resets for Round 2 if you resume sex.
+  - Added a new **Afterglow** section in the OStimNet settings menu to customize climax triggers (male, female, player, or all actors), delay, NPC duration, confirmation prompt, and allowed scene intents.
+- **Force Slow Start Option** — Added a **Force slow start** toggle under *General* settings (off by default). When enabled, the opening sexual animation of a new encounter (including right after undressing) skips straight vaginal/anal intercourse and starts with foreplay instead—falling back to oral only if no foreplay animations exist for that furniture/setup. Mid-scene transitions and joining ongoing scenes remain unrestricted.
+- **Spawned Furniture Filter** — Added an **Allow Spawned Furniture scenes** toggle under *General* settings (off by default) so automated scene selection and pullouts won't unexpectedly conjure prop furniture (tables, beds, thrones, stools) on open floor unless you opt in.
+- **One-Command Bug Report Bundle (`ostimnet debug`)** — Added an in-game console command (`ostimnet debug` or `ostimnetdebug`, plus `ostimnet status` for a quick health check) that collects relevant logs, safe non-secret settings (never API keys), and live scene/mod diagnostics into a single `.zip` archive in `Documents\My Games\<Skyrim Edition>\SKSE\OStimNet_Debug\` and automatically copies the file path to your clipboard.
+
+### Changed
+
+- **Natural Scene Progression (Removed Rigid Phases)** — Removed the old *Enable thread phases* lock so encounters evolve organically from your roleplay instead of forcing a fixed checklist. Opening undressing still works as an optional pre-scene sequence, and players who prefer guaranteed buildup can turn on **Force slow start**.
+- **Cleaner Mid-Scene AI Controls** — Streamlined mid-scene position, act, gaze/orientation, and contact changes under the unified scene-management action so NPCs only see actions currently available to them and always know the exact animation currently playing.
+- **Smarter Pregnancy & Conception Dialogue** — Pregnancy and conception reminders now only appear when the speaking NPC is actually engaged in vaginal intercourse, preventing out-of-place pregnancy talk during oral, manual, or non-vaginal scenes.
+- **Smoother Group Invite & Join Transitions** — Added a short grace period during mid-scene actor additions so inviting or joining an active scene no longer prematurely triggers scene-end reactions or encounter summaries.
+
+### Fixed
+
+- **NPCs Unable to Change Scene Pace** — Fixed a bug that prevented NPCs from ever using the speed/pace change action during sex, and improved routing so requests to change positions or acts no longer mistakenly trigger a speed change instead.
+- **Controls Stuck After Undressing Into Foreplay** — Fixed an issue where transitioning out of undressing into kissing, groping, or spanking animations could leave the scene stuck in the "undressing" state, blocking mid-scene scene changes and automatic advancement.
+
+---
+
 ## v2.9.0
 
 ### Added

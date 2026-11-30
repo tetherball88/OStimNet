@@ -22,9 +22,11 @@ OStimNet [b]does not[/b] rewrite SkyrimNet's core prompts to make NPCs artificia
 [*][size=3][b][color=#e9c46a]🎭 The AI Game Master & 6 Narrative Intents[/color][/b][/size]
 Every encounter is driven by an underlying [b]Intent[/b]: [i]Platonic (Care), Romantic, Lustful, Transactional, Dominant,[/i] or [i]Aggressive[/i] (optional, disabled by default). Powered by SkyrimNet's fast [b]Decisions[/b] system, the AI verifies each participant's willingness, assigns dynamic roles ([i]Initiator/Responder, Dominant/Submissive, Provider/Recipient[/i]), finds nearby beds or furniture, and filters animations so a tender romance never randomly pulls a rough BDSM animation.
 [/*]
-[*][size=3][b][color=#e9c46a]⏳ Natural Phase Progression[/color][/b][/size]
-No more jarring jumps from fully clothed straight to the finish. Scenes evolve logically through distinct phases based on their mood:
-[i]Undressing ➔ Foreplay ➔ Oral ➔ Intercourse[/i] (with multiple undressing styles supported via OStim, OARE, or OSA).
+[*][size=3][b][color=#e9c46a]🧠 Semantic RAG Scene Selection & Optional Slow Start[/color][/b][/size]
+No more rigid tag menus or jarring jumps. Powered by [b]SkyrimNet text embeddings[/b], [b]OStim Navigator[/b] vector retrieval, and [b]Jev Decision reranking[/b], OStimNet reads recent dialogue, inner thoughts, furniture, anatomy, and intent to pick animations that match what characters actually asked for. Supports optional opening undressing sequences (via OStim, OARE, or OSA) and an optional [b]Force slow start[/b] setting that keeps the opening scene in foreplay (or oral fallback) before escalating.
+[/*]
+[*][size=3][b][color=#e9c46a]🌙 Post-Climax Afterglow[/color][/b][/size]
+Instead of abruptly ending or bouncing straight back into sex after climax, OStimNet can seamlessly transition actors into posture- and furniture-matched cuddling, hugging, kissing, or resting animations—complete with configurable climax triggers, optional player confirmation, per-intent toggles, and clean Round 2 resumption.
 [/*]
 [*][size=3][b][color=#e9c46a]🗣️ Live Dialogue Control & Context Awareness[/color][/b][/size]
 Talk mid-scene to [b]change positions[/b], [b]adjust the pace[/b], [b]shift the mood[/b], [b]invite bystanders[/b], or [b]stop[/b]. Thanks to hand-crafted and auto-generated scene descriptions, the AI knows [i]exactly[/i] who is doing what to whom—reacting to scene starts, animation pace, position swaps, interruptions, and climaxes. Includes built-in [b]OCum Ascended[/b] (fluid overlay awareness), [b]Fertility Mode[/b] (cycle/pregnancy risk), and [b]OVirginity Reflowered[/b] (first-time awareness, gentle pacing & memories) context!
@@ -73,9 +75,9 @@ Whenever an NPC proposes starting or changing a scene with you, a confirmation p
 [size=5][b][color=#f4a261]📋 Requirements[/color][/b][/size]
 
 [list]
-[*][b][url=https://github.com/MinLL/SkyrimNet-GamePlugin]SkyrimNet[/url][/b] — Core LLM AI framework (Beta 25+ supported out of the box).[/*]
+[*][b][url=https://github.com/MinLL/SkyrimNet-GamePlugin]SkyrimNet[/url][/b] — Core LLM AI framework (Beta 25+ / Public API v16+ with text embeddings).[/*]
 [*][b][url=https://www.nexusmods.com/skyrimspecialedition/mods/98163]OStim Standalone[/url][/b] (v7.4c+) — Core adult animation framework.[/*]
-[*][b][url=https://www.nexusmods.com/skyrimspecialedition/mods/169605]OStim Navigator[/url][/b] (v2.4.0+) — [b]Essential.[/b] Powers scene graph navigation, furniture/tag lookups, pullout transitions, and scene description building.[/*]
+[*][b][url=https://www.nexusmods.com/skyrimspecialedition/mods/169605]OStim Navigator[/url][/b] (v2.5.0+) — [b]Essential.[/b] Powers semantic RAG scene retrieval, furniture/tag lookups, pullout transitions, and scene description building.[/*]
 [*][b][url=https://www.nexusmods.com/skyrimspecialedition/mods/174565]OStim Hot Swap[/url][/b] — Required for NPCs joining or being invited into active scenes mid-thread.[/*]
 [*][b][url=https://www.nexusmods.com/skyrimspecialedition/mods/77506]OCum Ascended[/url][/b] — Used for rich climax descriptions and physical fluid overlay recognition.[/*]
 [*][b][url=https://www.nexusmods.com/skyrimspecialedition/mods/13048]PapyrusUtil SE[/url][/b] & [b][url=https://www.nexusmods.com/skyrimspecialedition/mods/22854]powerofthree's Papyrus Extender[/url][/b] — Core scripting utilities.[/*]
@@ -108,9 +110,10 @@ Want to learn every detail about how evaluations, decorators, and triggers work 
 [list]
 [*][b][url=https://github.com/tetherball88/OStimNet/blob/master/docs/Actions.md]🎬 Available AI Actions & Triggers[/url][/b][/*]
 [*][b][url=https://github.com/tetherball88/OStimNet/blob/master/docs/Intents.md]🎭 Intents, Roles, Scenes & Threads[/url][/b][/*]
-[*][b][url=https://github.com/tetherball88/OStimNet/blob/master/docs/Phases.md]⏳ Thread Phases & Progression[/url][/b][/*]
+[*][b][url=https://github.com/tetherball88/OStimNet/blob/master/docs/Evaluations.md]🧠 AI Encounter Evaluations & Semantic RAG[/url][/b][/*]
 [*][b][url=https://github.com/tetherball88/OStimNet/blob/master/docs/Config.md]⚙️ Complete Configuration Reference[/url][/b][/*]
-[*][b][url=https://github.com/tetherball88/OStimNet/blob/master/TRIGGER_GUIDE.md]🛠️ Web Dashboard Trigger Customization Guide[/url][/b][/*]
+[*][b][url=https://github.com/tetherball88/OStimNet/blob/master/docs/Debugging.md]🛠️ In-Game Debugging & Log Bundles[/url][/b][/*]
+[*][b][url=https://github.com/tetherball88/OStimNet/blob/master/TRIGGER_GUIDE.md]🔧 Web Dashboard Trigger Customization Guide[/url][/b][/*]
 [/list]
 [line]
 

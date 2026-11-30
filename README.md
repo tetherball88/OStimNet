@@ -16,6 +16,7 @@ This integration mod creates a powerful bridge between **SkyrimNet** AI framewor
 - **[📝 Scene Descriptions](docs/Descriptions.md)**
 - **[💬 Confirmation Messages](docs/ConfirmationMessages.md)**
 - **[🛠️ Debugging & Debug Console Command](docs/Debugging.md)**
+- **🌙 Post-Climax Afterglow** - Automatically transitions into posture- and furniture-matched cuddle, hug, kiss, or resting animations after qualifying climaxes via semantic RAG (with configurable triggers, delay, confirmation modal, and per-intent toggles).
 - **🌊 Pullout Mechanic** - Monitors excitement during intercourse, stalling climax to allow dialogue reactions and decisions to pull out into non-vaginal finish scenes via OStim Navigator.
 - **🎮 Manual External Scene Setup** - In-game selection menus to configure intent and participant roles for scenes started manually or by third-party mods.
 - **💦 OCum Integration** - Enhances AI awareness with fluid overlays and generates more immersive climax narratives.
@@ -24,9 +25,9 @@ This integration mod creates a powerful bridge between **SkyrimNet** AI framewor
 
 ### [Recommended animation packs](docs/AnimationPacks.md)
 
-- [SkyrimNet](https://github.com/MinLL/SkyrimNet-GamePlugin/tree/main) - Core LLM framework
+- [SkyrimNet](https://github.com/MinLL/SkyrimNet-GamePlugin/tree/main) *(Beta 25+ / Public API v16+ with text embeddings)* - Core LLM framework
 - [OStim Standalone](https://www.nexusmods.com/skyrimspecialedition/mods/98163) - Adult framework
-- [OStim Navigator v2.4.0+](https://github.com/tetherball88/OStimNavigator/releases/latest) - It became core for OStimNet to provide all OStim scenes related data(furniture, scenes, tags, actions, etc...) and scene description building.
+- [OStim Navigator v2.5.0+](https://github.com/tetherball88/OStimNavigator/releases/latest) - Core dependency providing OStim scene metadata (furniture, tags, actions), semantic RAG vector search, pullout lookup, and scene description building.
 - [OStim Hot Swap](https://www.nexusmods.com/skyrimspecialedition/mods/174565) - for joining/inviting to scene.
 - [OCum Ascended](https://www.nexusmods.com/skyrimspecialedition/mods/77506) - Uses it to generate better female orgams descriptions, adds descriptions for cum overlay on npcs in their appearance description
 - [PapyrusUtil SE](https://www.nexusmods.com/skyrimspecialedition/mods/13048) - Modders Scripting Utility Functions

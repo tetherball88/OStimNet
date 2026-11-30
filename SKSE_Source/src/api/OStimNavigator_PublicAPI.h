@@ -216,7 +216,7 @@ inline const char* (*ONavGetPositionDisplayNames)() = nullptr;
 #ifndef OSTIMNAVIGATOR_BUILDING
 inline const char* (*ONavGetAllActions)(const char* tag) = nullptr;
 inline const char* (*ONavGetThreadActions)(uint32_t threadID, const char* tag) = nullptr;
-inline const char* (*ONavGetSetupActions)(const uint32_t* actorFormIDs, uint32_t actorCount, const char* furnitureType, const char* phaseOrTag) = nullptr;
+inline const char* (*ONavGetSetupActions)(const uint32_t* actorFormIDs, uint32_t actorCount, const char* furnitureType, const char* tag) = nullptr;
 #endif
 
 /**
@@ -306,19 +306,22 @@ inline bool (*ONavSceneHasFurniture)(const char* sceneId) = nullptr;
 #endif
 
 /**
- * Return the highest sexual encounter phase rank present in a scene's actions.
+ * Return the highest sexual activity tier (phase rank) present in a scene's actions.
  *
- * Phase ranks:
+ * Ranks:
  *   1 = Foreplay  — actions tagged "penilestimulation", "fingering", "toying", or "clitoralstimulation"
- *   2 = Oral      — actions tagged "oral"
+ *                   (plus nipple actions such as "lickingnipple"/"suckingnipple" reclassified from
+ *                    "oral", and "breastsmothering"/"buttsmothering")
+ *   2 = Oral      — actions tagged "oral" (excluding the nipple reclassifications above)
  *   3 = Sex       — actions tagged "intercourse"
- *  -1 = No phase-relevant actions found, or scene is unknown
+ *  -1 = No ranked sexual actions found, or scene is unknown
+ *
+ * Action types stored in scenes are always canonical (aliases are resolved at load time),
+ * so alias handling is not required by callers.
  *
  * @param sceneId  Scene ID string (e.g. "SomeModpack|SomeScene"). Must not be null.
  *
- * @return Highest rank found (1, 2, or 3), or -1.
- *         These values correspond directly to the OStimNet::SexualPhase enum
- *         (Foreplay=1, Oral=2, Sex=3).
+ * @return Highest rank found (1=Foreplay, 2=Oral, 3=Sex), or -1.
  *
  * @note Not thread-safe. Call only from the SKSE game thread.
  */
@@ -328,11 +331,13 @@ inline int (*ONavGetScenePhaseRank)(const char* sceneId) = nullptr;
 
 /**
  * Searches and returns the best matching pullout scene for the given active scene.
- * Excludes vaginalsex/intercourse, matches actor pose height tiers, and prioritizes
- * malemasturbation, handjob, boobjob, or cum-on actions.
+ * Excludes vaginalsex/intercourse, strictly matches furniture, and scores based on
+ * position tiers and action tiers for the giver and receiver.
  *
- * @param sceneId   Current active scene ID. Must not be null.
- * @param threadId  OStim thread ID.
+ * @param sceneId      Current active scene ID. Must not be null.
+ * @param threadId     OStim thread ID.
+ * @param giverPos     Slot index of the vaginal giver (or -1 to auto-infer).
+ * @param receiverPos  Slot index of the vaginal receiver (or -1 to auto-infer).
  * @return Pointer to static null-terminated buffer inside OStimNavigator.dll, or "" if none found.
  *         COPY IT IMMEDIATELY — it is overwritten on the next call.
  * @note Not thread-safe. Call only from the SKSE game thread.
