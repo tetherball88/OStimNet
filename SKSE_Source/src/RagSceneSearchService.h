@@ -143,7 +143,8 @@ private:
         const std::string& normalizedQuery,
         const std::vector<float>& queryVector,
         bool inferThreadFurniture = false,
-        const std::string& currentSceneIdOverride = "");
+        const std::string& currentSceneIdOverride = "",
+        bool slowStart = false);
 
     RagTopKResult ExecuteNavigatorRagTopKOnGameThread(
         const std::vector<uint32_t>& slotFormIDs,
@@ -162,7 +163,8 @@ private:
         const std::vector<float>& queryVector,
         uint32_t maxCandidates,
         bool inferThreadFurniture = false,
-        const std::string& currentSceneIdOverride = "");
+        const std::string& currentSceneIdOverride = "",
+        bool slowStart = false);
 
     void ResolveTopKAndRerankOnGameThread(
         UI::SessionEpoch expectedEpoch,
@@ -184,7 +186,8 @@ private:
         nlohmann::json rerankBaseCtx,
         std::function<void(std::string chosenSceneId)> onResolvedOnGameThread,
         bool inferThreadFurniture = false,
-        const std::string& currentSceneIdOverride = "");
+        const std::string& currentSceneIdOverride = "",
+        bool slowStart = false);
 
     mutable std::mutex                             m_mutex;
     std::unordered_map<int, PostUndressPrefetch>   m_postUndressPrefetches;

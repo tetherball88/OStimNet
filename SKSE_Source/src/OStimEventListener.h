@@ -620,13 +620,25 @@ private:
         std::string position = ExtractPositionFromSceneTags(sceneID.c_str());
         ThreadDataStore::GetSingleton().SetCurrentPosition(threadID, position);
 
-        // Clear temporary Undressing state once the thread moves into a real sexual scene.
-        if (OStimNet::ThreadDataStore::GetSingleton().IsUndressing(threadID) &&
-            sceneID != "OStim2PStandingApartMF" &&
-            (!ONavGetScenePhaseRank || ONavGetScenePhaseRank(sceneID.c_str()) > 0)) {
-            OStimNet::ThreadDataStore::GetSingleton().SetUndressing(threadID, false);
-            SKSE::log::info("OStimEventListener: thread {} exited undressing into scene '{}' — cleared undressing state",
-                threadID, sceneID);
+        // Clear temporary Undressing state once the thread moves into a real non-undressing scene.
+        if (OStimNet::ThreadDataStore::GetSingleton().IsUndressing(threadID)) {
+            std::string lowerScene = sceneID;
+            std::transform(lowerScene.begin(), lowerScene.end(), lowerScene.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            bool isUndressScene = (sceneID == "OStim2PStandingApartMF") ||
+                                  (lowerScene.find("undress") != std::string::npos) ||
+                                  (lowerScene.find("attire_sy6") != std::string::npos);
+            if (!isUndressScene && ONavGetSceneTags) {
+                const char* tagsJson = ONavGetSceneTags(sceneID.c_str());
+                if (tagsJson && std::string_view(tagsJson).find("\"undressing\"") != std::string_view::npos) {
+                    isUndressScene = true;
+                }
+            }
+            if (!isUndressScene) {
+                OStimNet::ThreadDataStore::GetSingleton().SetUndressing(threadID, false);
+                SKSE::log::info("OStimEventListener: thread {} exited undressing into scene '{}' — cleared undressing state",
+                    threadID, sceneID);
+            }
         }
 
         if (!fromEndFlush) {

@@ -19,6 +19,12 @@ schema:
       description: "When disabled (default), automated scene selection, setup action/position queries, and pullout transitions exclude scenes under Spawned Furniture hubs that conjure prop furniture (tables, thrones, beds, stools, pillories) on open floor. When enabled, Spawned Furniture scenes can be selected."
       defaultValue: false
       category: "General"
+    - name: "Force slow start"
+      path: "tton.settings.forceSlowStart"
+      type: "bool"
+      description: "When enabled, the first sexual animation of a new encounter (including the first animation after undressing) excludes vaginal and anal intercourse, preferring foreplay instead — falling back to oral if no foreplay animations exist for the setup, and to any compatible scene only if neither exists. Does not restrict mid-scene transitions or joining an ongoing scene."
+      defaultValue: false
+      category: "General"
     - name: "Care scene duration (seconds)"
       path: "tton.settings.nonSexualDuration"
       type: "int"

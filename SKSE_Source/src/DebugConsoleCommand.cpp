@@ -696,6 +696,7 @@ std::string BuildEffectiveConfigJson() {
         { "useDecisions", cfg.UseDecisions() },
         { "useCustomDescriptions", cfg.UseCustomDescriptions() },
         { "allowSpawnedFurniture", cfg.AllowSpawnedFurniture() },
+        { "forceSlowStart", cfg.ForceSlowStart() },
         { "ostimScenesIntentRule", cfg.OstimScenesIntentRule() },
         { "gmLlmVariant", cfg.GmLlmVariant() },
         { "fastLlmVariant", cfg.FastLlmVariant() },
