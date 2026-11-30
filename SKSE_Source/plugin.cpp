@@ -14,6 +14,7 @@
 #include "src/PulloutService.h"
 #include "src/OVirginityService.h"
 #include "src/RagSceneSearchService.h"
+#include "src/DebugConsoleCommand.h"
 #include "src/ui/ModalManager.h"
 #include "src/ui/SessionEpoch.h"
 #include "src/ui/UIManager.h"
@@ -177,6 +178,7 @@ SKSEPluginLoad(const LoadInterface* skse) {
 
     SetupLogging();
     SKSE::log::info("OstimNet plugin loading...");
+    OStimNet::DebugConsole::CaptureLoadInfo(skse);
     OStimNet::UI::UIManager::GetSingleton().CaptureMainThread();
 
     // Check if OStim is loaded (it should load before us alphabetically)
@@ -271,6 +273,7 @@ SKSEPluginLoad(const LoadInterface* skse) {
                         RegisterHotkeyInputSink();
                         OStimNet::UI::UIManager::GetSingleton().Initialize();
                         OStimNet::UI::UIManager::GetSingleton().StartListeningMenuEvents();
+                        OStimNet::DebugConsole::Register();
 
                         break;
                     }

@@ -1561,6 +1561,88 @@ public:
         _actorCues.clear();
     }
 
+    struct DebugThreadSnapshot {
+        int                        threadID                 = -1;
+        ThreadPhase                phase                    = ThreadPhase::Pending;
+        bool                       isOStimNet               = false;
+        std::optional<bool>        sexual;
+        Intent                     intent                   = Intent::Unset;
+        bool                       intentHasBeenSet         = false;
+        bool                       isUndressing             = false;
+        bool                       continuation             = false;
+        int32_t                    currentSpeed             = -1;
+        std::string                currentPosition;
+        std::string                lastSceneID;
+        std::string                lastSceneDescription;
+        std::string                lastPaceTier;
+        PulloutDecision            pulloutDecision          = PulloutDecision::Undecided;
+        bool                       pulloutStallActive       = false;
+        bool                       pulloutEvaluationPending = false;
+        bool                       pulloutEvaluatedForCycle = false;
+        bool                       pulloutCueFired          = false;
+        size_t                     spectatorCount           = 0;
+        size_t                     visitedSceneCount        = 0;
+        uint64_t                   transitionGen            = 0;
+        std::vector<uint32_t>      actorFormIDs;
+        std::vector<std::string>   actorNames;
+        std::string                mainActorNames;
+        std::string                secondaryActorNames;
+        std::string                notablePhysicalTraits;
+        std::vector<TimelineEntry> timeline;
+    };
+
+    struct DebugRegistryOverview {
+        size_t                           pendingClaimCount = 0;
+        size_t                           activeCueCount    = 0;
+        std::vector<DebugThreadSnapshot> threads;
+    };
+
+    DebugRegistryOverview GetDebugOverview() const {
+        std::lock_guard<std::recursive_mutex> lock(_mutex);
+        DebugRegistryOverview out;
+        out.pendingClaimCount = _claimRecords.size();
+        out.activeCueCount    = _actorCues.size();
+        out.threads.reserve(_threads.size());
+
+        for (const auto& [tid, state] : _threads) {
+            DebugThreadSnapshot snap;
+            snap.threadID                 = tid;
+            snap.phase                    = state.phase;
+            snap.isOStimNet               = state.isOStimNet;
+            snap.sexual                   = state.sexual;
+            snap.intent                   = state.intent;
+            snap.intentHasBeenSet         = state.intentHasBeenSet;
+            snap.isUndressing             = state.isUndressing;
+            snap.continuation             = state.continuation;
+            snap.currentSpeed             = state.currentSpeed;
+            snap.currentPosition          = state.currentPosition;
+            snap.lastSceneID              = state.lastSceneID;
+            snap.lastSceneDescription     = state.lastSceneDescription;
+            snap.lastPaceTier             = state.lastPaceTier;
+            snap.pulloutDecision          = state.pulloutDecision;
+            snap.pulloutStallActive       = state.pulloutStallActive;
+            snap.pulloutEvaluationPending = state.pulloutEvaluationPending;
+            snap.pulloutEvaluatedForCycle = state.pulloutEvaluatedForCycle;
+            snap.pulloutCueFired          = state.pulloutCueFired;
+            snap.spectatorCount           = state.spectators.size();
+            snap.visitedSceneCount        = state.visitedSceneIDs.size();
+            snap.transitionGen            = state.transitionGen;
+            snap.actorFormIDs             = state.actors.formIDs;
+            snap.actorNames               = state.actors.names;
+            snap.mainActorNames           = FormatActorNames(state.mainActors);
+            snap.secondaryActorNames      = FormatActorNames(state.secondaryActors);
+            snap.notablePhysicalTraits    = FormatNotablePhysicalTraits(state);
+            snap.timeline                 = state.timeline;
+            out.threads.push_back(std::move(snap));
+        }
+
+        std::sort(out.threads.begin(), out.threads.end(),
+                  [](const DebugThreadSnapshot& a, const DebugThreadSnapshot& b) {
+                      return a.threadID < b.threadID;
+                  });
+        return out;
+    }
+
 private:
     static constexpr auto kClaimMaxAge = std::chrono::seconds(120);
 

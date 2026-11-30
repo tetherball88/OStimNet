@@ -172,6 +172,11 @@ namespace OStimNet::UI {
         return activeModal_ ? activeModal_->modalId : std::string{};
     }
 
+    std::size_t ModalManager::GetQueuedModalCount() const {
+        std::lock_guard lock(mutex_);
+        return queue_.size();
+    }
+
     void ModalManager::SendActiveModalToUI(bool forceResend) {
         std::string specJson;
         std::string modalId;

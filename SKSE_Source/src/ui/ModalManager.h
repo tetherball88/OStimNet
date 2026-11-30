@@ -37,6 +37,7 @@ namespace OStimNet::UI {
         [[nodiscard]] bool HasActiveModal() const;
         [[nodiscard]] bool ActiveModalHasTextInput() const;
         [[nodiscard]] std::string GetActiveModalId() const;
+        [[nodiscard]] std::size_t GetQueuedModalCount() const;
 
         /// Pushes the active modal payload to the UI view if ready (no-op if none active).
         void SendActiveModalToUI(bool forceResend = false);
