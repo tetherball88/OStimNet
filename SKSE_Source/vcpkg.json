@@ -8,6 +8,7 @@
         "spdlog",
         "directxtk",
         "rapidcsv",
-        "yaml-cpp"
+        "yaml-cpp",
+        "zlib"
     ]
 }

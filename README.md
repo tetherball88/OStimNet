@@ -15,6 +15,7 @@ This integration mod creates a powerful bridge between **SkyrimNet** AI framewor
 - **[🧠 AI Encounter Evaluations](docs/Evaluations.md)**
 - **[📝 Scene Descriptions](docs/Descriptions.md)**
 - **[💬 Confirmation Messages](docs/ConfirmationMessages.md)**
+- **[🛠️ Debugging & Debug Console Command](docs/Debugging.md)**
 - **🌊 Pullout Mechanic** - Monitors excitement during intercourse, stalling climax to allow dialogue reactions and decisions to pull out into non-vaginal finish scenes via OStim Navigator.
 - **🎮 Manual External Scene Setup** - In-game selection menus to configure intent and participant roles for scenes started manually or by third-party mods.
 - **💦 OCum Integration** - Enhances AI awareness with fluid overlays and generates more immersive climax narratives.
