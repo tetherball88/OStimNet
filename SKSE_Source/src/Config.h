@@ -30,6 +30,11 @@ struct Config {
     /// When true, automated scene selection allows Spawned Furniture prop scenes (default false).
     bool AllowSpawnedFurniture() const;
 
+    /// When true, the opening sexual animation of a new encounter (and the first animation after
+    /// undressing) avoids vaginal/anal intercourse, preferring foreplay (falling back to oral if
+    /// no foreplay animations exist for the setup).
+    bool ForceSlowStart() const;
+
     /// When true, scene selection enforces intent compatibility blacklists.
     bool OstimScenesIntentRule() const;
 

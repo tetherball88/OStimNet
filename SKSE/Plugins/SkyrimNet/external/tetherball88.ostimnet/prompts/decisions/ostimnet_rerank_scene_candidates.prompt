@@ -6,7 +6,7 @@
 [ state scene_setup ]
     {% if reasoning != "" %}Requested next animation / goal: {{ reasoning }}
     {% endif -%}
-    Mode: {% if mode == "care" %}non-sexual affectionate interaction{% elif mode == "afterglow" %}post-climax non-sexual afterglow (cuddling, hugging, gentle kissing, spooning, or resting together){% else %}intimate / sexual encounter{% endif %}{% if intent != "" %} (`{{ intent }}` tone){% endif %}
+    Mode: {% if mode == "care" %}non-sexual affectionate interaction{% elif mode == "afterglow" %}post-climax non-sexual afterglow (cuddling, hugging, gentle kissing, spooning, or resting together){% elif slowStart %}opening foreplay buildup (slow start — intimate foreplay only, without vaginal or anal intercourse){% else %}intimate / sexual encounter{% endif %}{% if intent != "" %} (`{{ intent }}` tone){% endif %}
     Surface: {{ furniture }}
     {% if activity != "" %}Activity: {{ activity }}
     {% endif -%}

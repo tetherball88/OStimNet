@@ -80,6 +80,11 @@ bool Config::AllowSpawnedFurniture() const {
     return val == "true" || val == "1";
 }
 
+bool Config::ForceSlowStart() const {
+    std::string val = GetValue("tton.settings.forceSlowStart", "false");
+    return val == "true" || val == "1";
+}
+
 bool Config::OstimScenesIntentRule() const {
     std::string val = GetValue("tton.settings.ostimScenesIntentRule", "true");
     return val == "true" || val == "1";

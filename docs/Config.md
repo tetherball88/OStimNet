@@ -10,6 +10,10 @@ All settings live in the SkyrimNet mod menu under the **OStimNet** plugin.
 
 OStimNet can describe what's happening in a scene in two ways. **Custom descriptions** are hand-authored and generally read more naturally, but use fixed pronouns and anatomy terms — so a strap-on will always be called a penis, for example. **Auto-generated descriptions** are produced by OStim Navigator using OStim's scene tags and actions. They as precise as scenes author made them. They usually less accurate or miss some details but more suitable for player who uses non regular setup like futa, female actors in male roles or don't want **custom descriptions**'s pronounces.
 
+### Force slow start (default: off)
+
+When enabled, the first sexual animation of a new encounter (including the first animation after undressing) excludes vaginal and anal intercourse, preferring foreplay instead. If no foreplay animations exist for the current actor/furniture setup, it falls back to oral (still avoiding intercourse), and only falls back to any compatible scene if neither exists. Does not restrict mid-scene transitions or joining an ongoing scene.
+
 ### Care scene duration (seconds) (default: 20s)
 
 How long a non-sexual care scene (a hug, a kiss) lasts before it ends automatically. The default is 20 seconds. This only applies to scenes started by the [StartCareScene](Actions.md#startcarescene) action — the LLM doesn't manually end them.

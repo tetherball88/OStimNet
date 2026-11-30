@@ -2,7 +2,7 @@
 You write concise search queries to match OStim animations in Skyrim against a vector database of literal, pose-by-pose animation descriptions.
 
 ## Scene Setup
-- **Mode:** {% if mode == "care" %}non-sexual affectionate animation{% elif mode == "afterglow" %}post-climax non-sexual afterglow animation (cuddling, hugging, gentle kissing, spooning, or resting together){% else %}intimate / sexual animation{% endif %}{% if intent != "" %} (`{{ intent }}` tone){% endif %}
+- **Mode:** {% if mode == "care" %}non-sexual affectionate animation{% elif mode == "afterglow" %}post-climax non-sexual afterglow animation (cuddling, hugging, gentle kissing, spooning, or resting together){% elif slowStart %}opening foreplay animation — intimate buildup without vaginal or anal penetration{% else %}intimate / sexual animation{% endif %}{% if intent != "" %} (`{{ intent }}` tone){% endif %}
 - **Surface:** `{{ furniture }}`
 {% if activity != "" %}- **Required activity:** `{{ activity }}`
 {% endif -%}
@@ -16,6 +16,8 @@ You write concise search queries to match OStim animations in Skyrim against a v
 - **Strict `Surface` match:** Keep the pose strictly on `Surface` — when `Surface` is `floor`, describe only open-floor posture with zero furniture or room surfaces, even if dialogue or inner thoughts mention them.
 {% if mode == "care" or mode == "afterglow" -%}
 - **Literal posture & affectionate contact:** State each participant's body stance, facing direction, and plain non-sexual affectionate contact.
+{% elif slowStart -%}
+- **Literal foreplay stance, facing & verbs:** State each participant's body stance, facing direction (`face-to-face` / `from the front` or `facing away` / `from behind`), and plain anatomical foreplay actions (manual, kissing, or bodily stimulation only — no intercourse). No euphemisms, poetic prose, or mod jargon.
 {% else -%}
 - **Literal stance, facing & accurate verbs:** State each participant's body stance, facing direction (`face-to-face` / `from the front` or `facing away` / `from behind`), and plain anatomical actions whose verbs strictly match the actual act (use manual/oral verbs for hand or mouth stimulation, and penetrative thrusting verbs only for intercourse). No euphemisms, poetic prose, or mod jargon.
 {% endif %}
