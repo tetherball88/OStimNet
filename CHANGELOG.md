@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.10.1
+
+### Fixed
+
+- **Animation Description Corrections** — Fixed inaccurate or broken animation descriptions that could mislead scene selection and dialogue:
+  - Fixed 15 Leito anal animations that incorrectly described vaginal penetration instead of anal penetration, preventing vaginal scene requests from matching anal animations.
+  - Fixed an invalid actor placeholder in the 3-actor standing scene (`OStim3PStandingMMF`) that referenced a non-existent 4th participant.
+  - Fixed a minor typo in the 3-actor standing cuddle embrace description (Open Animations 3P Plus).
+
+---
+
 ## v2.10.0
 
 ### Added
