@@ -69,12 +69,14 @@ public:
     // pending climax batch and resets the debounce timer.
     void RegisterOcumApplied(int threadID, RE::FormID orgasmerID, RE::FormID targetID,
                              float amountML, const std::string& area, const std::string& sceneID) {
+        if (_ignoredThreads.contains(threadID)) return;
         _dq.PostClimaxOcumApplied(threadID, orgasmerID, targetID, amountML, area, sceneID);
     }
 
     // Called from Papyrus OcumSquirt native. Appends a squirt entry to the thread's
     // pending climax batch and resets the debounce timer.
     void RegisterOcumSquirt(int threadID, RE::FormID actorID, const std::string& sceneID, const std::string& squirtType) {
+        if (_ignoredThreads.contains(threadID)) return;
         _dq.PostClimaxSquirt(threadID, actorID, sceneID, squirtType);
     }
 
@@ -83,6 +85,8 @@ public:
     // continuation data from the previous session.
     void Reset() {
         _dq.Stop();
+        _ignoredThreads.clear();
+        _optOutChecks.clear();
         _pendingEnds.clear();
         _suppressNextSceneChange.clear();
         _suppressNextSpeedChange.clear();
@@ -146,19 +150,7 @@ protected:
         if (auto* taskIF = SKSE::GetTaskInterface()) {
             taskIF->AddTask([this, name, numArg, strArg, senderID]() {
                 UI::ScopedGameTask gameTaskScope;
-                if (name == "ostim_thread_start") {
-                    HandleStart(numArg);
-                } else if (name == "ostim_thread_scenechanged") {
-                    HandleSceneChange(numArg, strArg.c_str());
-                } else if (name == "ostim_thread_speedchanged") {
-                    int speed = strArg.empty() ? 0 : std::stoi(strArg);
-                    OnSpeedChanged(numArg, speed);
-                } else if (name == "ostim_actor_orgasm") {
-                    auto* actor = senderID ? RE::TESForm::LookupByID<RE::Actor>(senderID) : nullptr;
-                    OnClimax(numArg, strArg.c_str(), actor);
-                } else if (name == "ostim_thread_end") {
-                    HandleEnd(numArg);
-                }
+                RouteEvent({ name, numArg, strArg, senderID });
             });
         }
 
@@ -167,6 +159,105 @@ protected:
 
 private:
     static constexpr float kContinuationGraceSeconds = 5.0f;
+
+    struct OStimEvent {
+        std::string name;
+        int         threadID;
+        std::string strArg;
+        RE::FormID  senderID;
+    };
+
+    // Thread metadata a mod can set on its OThreadBuilder (SetMetadata / SetMetadataCSV) to keep OStimNet out of
+    // that thread entirely: it is never registered, so no setup modal, LLM evaluation, claim, undressing,
+    // narration, scheduled evaluation or actions.
+    static constexpr const char* kIgnoreMetadata = "ostimnet:ignore";
+
+    // Threads that opted out with kIgnoreMetadata. Game-thread only.
+    std::unordered_set<int> _ignoredThreads;
+
+    // Threads whose kIgnoreMetadata check is still running; their events wait here and are
+    // replayed in order once the answer is in. Game-thread only.
+    std::unordered_map<int, std::vector<OStimEvent>> _optOutChecks;
+
+    void RouteEvent(const OStimEvent& ev) {
+        if (auto it = _optOutChecks.find(ev.threadID); it != _optOutChecks.end()) {
+            it->second.push_back(ev);
+            return;
+        }
+        if (ev.name == "ostim_thread_start") {
+            CheckOptOutThenStart(ev.threadID);
+            return;
+        }
+        if (_ignoredThreads.contains(ev.threadID)) {
+            if (ev.name == "ostim_thread_end") _ignoredThreads.erase(ev.threadID);
+            return;
+        }
+        DispatchEvent(ev);
+    }
+
+    void DispatchEvent(const OStimEvent& ev) {
+        const int numArg = ev.threadID;
+        const auto& name = ev.name;
+        const auto& strArg = ev.strArg;
+        if (name == "ostim_thread_start") {
+            HandleStart(numArg);
+        } else if (name == "ostim_thread_scenechanged") {
+            HandleSceneChange(numArg, strArg.c_str());
+        } else if (name == "ostim_thread_speedchanged") {
+            int speed = strArg.empty() ? 0 : std::stoi(strArg);
+            OnSpeedChanged(numArg, speed);
+        } else if (name == "ostim_actor_orgasm") {
+            auto* actor = ev.senderID ? RE::TESForm::LookupByID<RE::Actor>(ev.senderID) : nullptr;
+            OnClimax(numArg, strArg.c_str(), actor);
+        } else if (name == "ostim_thread_end") {
+            HandleEnd(numArg);
+        }
+    }
+
+    // OThread.HasMetadata is Papyrus-only, so it is dispatched to the VM and answered on a later frame.
+    class OptOutCheckCallback : public RE::BSScript::IStackCallbackFunctor {
+    public:
+        explicit OptOutCheckCallback(int threadID) : _threadID(threadID) {}
+        void operator()(RE::BSScript::Variable result) override {
+            const bool ignore = result.IsBool() && result.GetBool();
+            const int threadID = _threadID;
+            if (auto* taskIF = SKSE::GetTaskInterface()) {
+                taskIF->AddTask([threadID, ignore]() {
+                    UI::ScopedGameTask gameTaskScope;
+                    if (auto* self = OStimEventListener::GetInstance()) self->FinishOptOutCheck(threadID, ignore);
+                });
+            }
+        }
+        void SetObject(const RE::BSTSmartPointer<RE::BSScript::Object>&) override {}
+
+    private:
+        int _threadID;
+    };
+
+    void CheckOptOutThenStart(int threadID) {
+        _ignoredThreads.erase(threadID);
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> cb(new OptOutCheckCallback(threadID));
+        if (vm && vm->DispatchStaticCall("OThread", "HasMetadata",
+                RE::MakeFunctionArguments(std::int32_t{ threadID }, RE::BSFixedString(kIgnoreMetadata)), cb)) {
+            _optOutChecks[threadID];
+            return;
+        }
+        SKSE::log::warn("OStimEventListener: thread {} metadata check could not be dispatched, handling it normally", threadID);
+        HandleStart(threadID);
+    }
+
+    void FinishOptOutCheck(int threadID, bool ignore) {
+        auto node = _optOutChecks.extract(threadID);
+        if (node.empty()) return;  // cleared by a game load meanwhile
+        if (ignore) {
+            _ignoredThreads.insert(threadID);
+            SKSE::log::info("OStimEventListener: thread {} has metadata '{}', leaving it alone", threadID, kIgnoreMetadata);
+        } else {
+            HandleStart(threadID);
+        }
+        for (const auto& ev : node.mapped()) RouteEvent(ev);
+    }
 
     // Tracks recently ended threads whose ostimnet_stop is deferred during the
     // 5-second continuation grace period (actor add/remove/swap or quick restart).
