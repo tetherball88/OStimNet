@@ -139,6 +139,10 @@ EndEvent
 
 Event OStimStart(string eventName, string strArg, float numArg, Form sender)
     int ThreadID = numArg as int
+    if(OThread.HasMetadata(ThreadID, "ostimnet:ignore"))
+        ; the mod that started this thread keeps OStimNet out of it (OStimEventListener does the same in the DLL)
+        return
+    endif
     TTON_IsOstimActive.SetValue(1.0)
 
     bool isLlmSceneAdvance = SkyrimNetApi.GetConfigBool("Plugin_OStimNet", "tton.gameMaster.scheduledEvalNpcThreads", true)

@@ -57,6 +57,12 @@ Function SetThreadIntent(int ThreadID, string intent, Actor[] mainActors) global
 Function ShowThreadRolesModal(int ThreadID, string newIntent = "") global native
 
 
+; Opting a thread out: a mod that runs its own scenes can keep OStimNet out of a thread by giving it the
+; OStim thread metadata "ostimnet:ignore" before OThreadBuilder.Start():
+;     OThreadBuilder.SetMetadataCSV(builderID, "ostimnet:ignore")
+; OStimNet then never registers the thread: no setup modal, LLM evaluation, claim, narration, undressing,
+; scheduled scene changes or in-scene actions for it. Threads without the tag are handled as before.
+
 ; Call BEFORE OThreadBuilder.Start() when you already know intent, sexual flag,
 ; and actor roles (e.g. after receiving ostimnet_sexual_evaluation_finished).
 ; Allocates a claim token in the registry that HandleStart will consume when
