@@ -431,11 +431,20 @@ bool IsActorWearingBodyOrPelvisClothes(RE::Actor* actor) {
     return false;
 }
 
+bool IsUndressDisallowedIntent(const std::string& intent) {
+    std::string lower = intent;
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return lower == "aggressive" || lower == "dom";
+}
+
 bool CanAskUndressForActors(
     const std::vector<uint32_t>& participantFIDs,
     bool hasPlayer,
-    const std::string& furniture) {
+    const std::string& furniture,
+    const std::string& intent) {
     if (!furniture.empty() && furniture != "floor" && furniture != "none") return false;
+    if (IsUndressDisallowedIntent(intent)) return false;
     const bool undressCfg = hasPlayer
         ? OStimNet::Config::GetSingleton().EnableUndressingPlayer()
         : OStimNet::Config::GetSingleton().EnableUndressingNpc();
@@ -699,7 +708,7 @@ bool EvaluatePreStartSexualScene(
              resolvedIntent = std::move(resolvedIntent), resolvedFurniture = std::move(resolvedFurniture),
              baseCtx, templateName, fallbackToChat]() mutable {
                 resolvedFurniture     = ResolvePreStartFurniture(snaps.size(), resolvedFurniture, participantFIDs);
-                const bool askUndress = CanAskUndressForActors(participantFIDs, hasPlayer, resolvedFurniture);
+                const bool askUndress = CanAskUndressForActors(participantFIDs, hasPlayer, resolvedFurniture, resolvedIntent);
 
                 SKSE::log::info("SkyrimNetDecisions::EvaluatePreStartSexualScene Step 1 resolved intent='{}', furniture='{}', askUndress={}, queuing Step 2",
                                 resolvedIntent, resolvedFurniture, askUndress);
@@ -2111,7 +2120,7 @@ bool EvaluateLocationScan(
 
                 std::string effectiveFurniture = ResolvePreStartFurniture(
                     sceneSnaps.size(), resolvedFurniture, participantFIDs);
-                const bool askUndress = CanAskUndressForActors(participantFIDs, hasPlayer, effectiveFurniture);
+                const bool askUndress = CanAskUndressForActors(participantFIDs, hasPlayer, effectiveFurniture, resolvedIntent);
 
                 nlohmann::json step4Ctx       = baseCtx;
                 step4Ctx["step"]              = 4;

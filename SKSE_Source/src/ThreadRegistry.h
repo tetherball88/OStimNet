@@ -460,12 +460,14 @@ public:
         return std::nullopt;
     }
 
-    // Returns true if a newly-started sexual thread opens on the standing-apart
-    // undressing stub ("OStim2PStandingApartMF").
+    // Returns true if a newly-started OStimNet sexual thread opens on the standing-apart
+    // undressing stub ("OStim2PStandingApartMF") with a non-dom/non-aggressive intent.
     // Must be called from the SKSE game thread; reads the OStim API for scene info.
     bool ResolveStartsUndressing(int threadID) const {
         auto sexual = GetSexual(threadID);
         if (!sexual.value_or(false)) return false;
+        Intent intent = GetIntent(threadID);
+        if (intent == Intent::Aggressive || intent == Intent::Dom) return false;
         if (g_ostimThreadInterface && g_ostimThreadInterface->IsThreadValid(static_cast<uint32_t>(threadID))) {
             const char* curScene = g_ostimThreadInterface->GetCurrentSceneID(static_cast<uint32_t>(threadID));
             if (curScene && std::string_view(curScene) == "OStim2PStandingApartMF") {

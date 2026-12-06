@@ -79,9 +79,9 @@ Role assignment rules for included actors only:
 {{ render_template("helpers\\ostimnet_furniture_bit") }}
 
 {% if askUndress %}
-**Undressing Sequence (`undress`)** — only applies when `furniture` is `"floor"` (or `""`):
+**Undressing Sequence (`undress`)** — only applies when `furniture` is `"floor"` (or `""`) and `intent` is NOT `"dom"` or `"aggressive"`:
 - `true`: Unhurried, sensual, teasing, or deliberate buildup where taking time to undress each other first fits naturally.
-- `false`: Urgent, heated, rough, spontaneous, or immediate encounter (or when using furniture) where they go straight into physical sexual contact.
+- `false`: Urgent, heated, rough, dominant, aggressive, spontaneous, or immediate encounter (or when using furniture) where they go straight into physical sexual contact.
 {% endif %}
 
 ---

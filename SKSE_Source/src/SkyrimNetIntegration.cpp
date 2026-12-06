@@ -1160,7 +1160,11 @@ static bool EvaluatePreStartSexualSceneImpl(const std::vector<RE::FormID>& parti
         }
 
         std::size_t totalActors = mainFormIDs.size() + secFormIDs.size();
-        bool useUndress = askUndress && totalActors == 2 && resolvedFurniture.empty() &&
+        std::string intentLower = resolvedIntent;
+        std::transform(intentLower.begin(), intentLower.end(), intentLower.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        const bool intentAllowsUndress = (intentLower != "aggressive" && intentLower != "dom");
+        bool useUndress = askUndress && intentAllowsUndress && totalActors == 2 && resolvedFurniture.empty() &&
                           scene.contains("undress") && scene["undress"].is_boolean() && scene["undress"].get<bool>();
 
         nlohmann::json result;
@@ -2317,10 +2321,14 @@ bool EvaluateLocationScan(const std::string& contextJson,
             if (fidVal.is_number_unsigned() && fidVal.get<uint32_t>() == 0x14) hasPlayer = true;
         }
         const std::string resolvedFurn = result["furniture"].get<std::string>();
+        std::string intentLower = result["intent"].get<std::string>();
+        std::transform(intentLower.begin(), intentLower.end(), intentLower.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        const bool intentAllowsUndress = (intentLower != "aggressive" && intentLower != "dom");
         const bool undressingEnabled = hasPlayer
             ? OStimNet::Config::GetSingleton().EnableUndressingPlayer()
             : OStimNet::Config::GetSingleton().EnableUndressingNpc();
-        const bool useUndress = undressingEnabled && totalActors == 2 &&
+        const bool useUndress = undressingEnabled && intentAllowsUndress && totalActors == 2 &&
                                 (resolvedFurn.empty() || resolvedFurn == "floor") &&
                                 scene.contains("undress") && scene["undress"].is_boolean() && scene["undress"].get<bool>();
         result["undressMode"]      = useUndress ? "true" : "false";

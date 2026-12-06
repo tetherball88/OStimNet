@@ -109,7 +109,7 @@ Only complete this if the scene passed evaluation above.
 {{ render_template("helpers\\ostimnet_furniture_bit") }}
 
 ### Undressing Sequence (`undress`)
-Set `"undress": true` only for a 2-participant encounter on `"floor"` when an unhurried, sensual, or deliberate undressing buildup fits naturally; otherwise set `false`.
+Set `"undress": true` only for a 2-participant encounter on `"floor"` when `intent` is NOT `"dom"` or `"aggressive"` and an unhurried, sensual, or deliberate undressing buildup fits naturally; otherwise set `false`.
 ---
 
 ## Output

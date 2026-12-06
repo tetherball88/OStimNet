@@ -37,12 +37,12 @@ public:
 
     static OStimEventListener* GetInstance() { return s_instance; }
 
-    // Called when the LLM callback determines intent+roles for a non-OStimNet thread.
-    // Transitions the thread to Active and fires ostimnet_start.
+    // Called when the LLM callback or manual setup modal determines intent+roles for a non-OStimNet thread.
+    // Transitions the thread to Active and fires ostimnet_start (without triggering OStimNet SmartUndress).
     void ClaimPendingNonOStimNetThread(int threadID) {
         ThreadRegistry::GetSingleton().SetPhase(threadID, ThreadPhase::Active);
-        SKSE::log::info("OStimEventListener: thread {} claimed as OStimNet, firing ostimnet_start", threadID);
-        OnNewThreadStart(threadID);
+        SKSE::log::info("OStimEventListener: thread {} claimed as OStimNet (external start), firing ostimnet_start", threadID);
+        OnNewThreadStart(threadID, /*isExternalStart=*/true);
     }
 
     // Called from ConfirmThread native after ConfirmClaim() succeeds.
@@ -498,11 +498,15 @@ private:
     // Fires ostimnet_start for a new (non-continuation) thread.
     // Called from HandleStart when the claim is consumed (OStimNet path), or from
     // ClaimPendingNonOStimNetThread when the LLM callback resolves (non-OStimNet path).
-    void OnNewThreadStart(int threadID) {
-        SKSE::log::info("OStimEventListener: firing ostimnet_start for thread {}", threadID);
+    void OnNewThreadStart(int threadID, bool isExternalStart = false) {
+        SKSE::log::info("OStimEventListener: firing ostimnet_start for thread {} (externalStart={})", threadID, isExternalStart);
         ScheduledEvalService::GetSingleton().OnThreadStart(threadID);
 
-        bool startsWithUndressing = ThreadRegistry::GetSingleton().ResolveStartsUndressing(threadID);
+        const bool undressingEnabled = ThreadRegistry::GetSingleton().IsPlayerThread(threadID)
+            ? Config::GetSingleton().EnableUndressingPlayer()
+            : Config::GetSingleton().EnableUndressingNpc();
+        bool startsWithUndressing = !isExternalStart && undressingEnabled &&
+            ThreadRegistry::GetSingleton().ResolveStartsUndressing(threadID);
         if (startsWithUndressing) {
             OStimNet::ThreadDataStore::GetSingleton().SetUndressing(threadID, true);
             SKSE::log::info("OStimEventListener: thread {} undressing state initialised -> true", threadID);
