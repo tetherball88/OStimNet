@@ -58,6 +58,9 @@ public:
     /// Clears all state on game load / new game.
     void Reset();
 
+    /// Returns true if the scene has explicit sexual actions/tags.
+    static bool IsSexualScene(const char* sceneID);
+
 private:
     AfterglowService() = default;
 
@@ -96,7 +99,6 @@ private:
     static bool ReadOStimGlobalBool(RE::FormID localFormID, bool defaultVal);
     static bool WillOStimEndThreadOnClimax(uint32_t threadID, RE::Actor* climaxActor);
     static bool IsIntentAllowed(Intent intent);
-    static bool IsSexualScene(const char* sceneID);
     static std::string ToLowerCopy(std::string_view sv);
 
     void OnPrefetchComplete(int threadID, uint64_t generation, std::string sceneId);

@@ -348,6 +348,24 @@ schema:
       description: "When enabled, a confirmation modal is shown when an NPC wants to start a non-sexual care scene with the player. Disable to auto-accept without prompting."
       defaultValue: true
       category: "Action Confirmations"
+    - name: "Confirm: Start dance"
+      path: "tton.confirmations.startDance"
+      type: "bool"
+      description: "When enabled, a confirmation modal is shown when an NPC wants to start a dance scene with the player. Disable to auto-accept without prompting."
+      defaultValue: true
+      category: "Action Confirmations"
+    - name: "Confirm: Change dance move"
+      path: "tton.confirmations.changeDance"
+      type: "bool"
+      description: "When enabled, a confirmation modal is shown when an NPC wants to switch to a different dance move with the player. Disable to auto-accept without prompting."
+      defaultValue: true
+      category: "Action Confirmations"
+    - name: "Confirm: Escalate to sex"
+      path: "tton.confirmations.escalateToSex"
+      type: "bool"
+      description: "When enabled, a confirmation modal is shown when an NPC wants to escalate an ongoing dance or care scene with the player into sex. Disable to auto-accept without prompting."
+      defaultValue: true
+      category: "Action Confirmations"
 
     # Location Scan
     - name: "Enable location scan"
@@ -602,6 +620,48 @@ schema:
       description: "Allow automatic post-climax afterglow in aggressive scenes."
       defaultValue: false
       category: "Afterglow"
+
+    # Dance
+    - name: "Player dance duration (seconds, 0 = unlimited)"
+      path: "tton.settings.danceDuration"
+      type: "int"
+      min: 0
+      max: 600
+      description: "How long player dance scenes last before automatically ending. Set to 0 (default) to dance until you end or escalate."
+      defaultValue: 0
+      category: "Dance"
+    - name: "NPC dance duration (seconds)"
+      path: "tton.dance.npcDurationSeconds"
+      type: "int"
+      min: 15
+      max: 600
+      description: "How long NPC-only dance scenes last before automatically ending (15–600 seconds)."
+      defaultValue: 120
+      category: "Dance"
+    - name: "Required dance tags"
+      path: "tton.dance.requiredTags"
+      type: "string"
+      description: "Comma-separated OStim scene tags or canonical action names required for Dance threads (default: 'ballroom'). Leave empty to match any non-sexual dance animation."
+      defaultValue: "ballroom"
+      category: "Dance"
+    - name: "Excluded dance tags"
+      path: "tton.dance.excludedTags"
+      type: "string"
+      description: "Comma-separated OStim scene tags or canonical action names excluded from Dance threads (e.g. 'lapdance,twerk')."
+      defaultValue: ""
+      category: "Dance"
+    - name: "Block undressing while dancing"
+      path: "tton.dance.noUndressing"
+      type: "bool"
+      description: "When enabled (default), passes OStim's NoUndressing flag on Dance threads so actors stay clothed while dancing. Automatically lifted when escalating into sex."
+      defaultValue: true
+      category: "Dance"
+    - name: "Restrict navigation to dance scenes"
+      path: "tton.dance.restrictNavigation"
+      type: "bool"
+      description: "When enabled (default), players can still browse dance hubs and switch between allowed dances via OStim's wheel, but navigating into a non-matching or sexual animation bounces back to the last dance scene with a notification (use Escalate to Sex to switch to sex)."
+      defaultValue: true
+      category: "Dance"
 
     # External scenes
     - name: "Player thread"

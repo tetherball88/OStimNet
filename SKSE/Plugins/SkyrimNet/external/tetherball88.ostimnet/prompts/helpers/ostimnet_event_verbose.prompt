@@ -1,5 +1,30 @@
+{% set _isDance = default(threadType, "") == "dance" %}
 {% if tton_type == "sex_start" %}
-    {% if not secondaryActorNames or secondaryActorNames == "" or secondaryActorNames == "someone" %}
+    {% if _isDance %}
+        {% if not secondaryActorNames or secondaryActorNames == "" or secondaryActorNames == "someone" %}
+            {% if intent == "platonic" %}
+                {{mainActorNames}} began a lively solo dance.
+            {% else if intent == "romantic" %}
+                {{mainActorNames}} began a graceful, expressive solo dance.
+            {% else if intent == "lustful" %}
+                {{mainActorNames}} began a sensual, provocative solo dance.
+            {% else if intent == "transactional" %}
+                {{mainActorNames}} began a hired solo dance performance.
+            {% else %}
+                {{mainActorNames}} began dancing solo.
+            {% endif %}
+        {% else if intent == "platonic" %}
+            {{mainActorNames}} started a lively, friendly dance and {{secondaryActorNames}} joined in warmly.
+        {% else if intent == "romantic" %}
+            {{mainActorNames}} and {{secondaryActorNames}} began a romantic, affectionate dance together.
+        {% else if intent == "lustful" %}
+            {{mainActorNames}} and {{secondaryActorNames}} began a sensual, provocative dance together.
+        {% else if intent == "transactional" %}
+            {{secondaryActorNames}} began a hired dance performance for {{mainActorNames}} in exchange for coin, tips, or favors.
+        {% else %}
+            {{mainActorNames}} and {{secondaryActorNames}} began dancing together.
+        {% endif %}
+    {% else if not secondaryActorNames or secondaryActorNames == "" or secondaryActorNames == "someone" %}
         {% if intent == "platonic" %}
             {{mainActorNames}} is engaging in a solo intimate moment of comfort and relaxation.
         {% else if intent == "romantic" %}
@@ -39,7 +64,13 @@
     {% endif %}
     {{msg}}
 {% else if tton_type == "sex_change" %}
-    {% if not secondaryActorNames or secondaryActorNames == "" or secondaryActorNames == "someone" %}
+    {% if _isDance %}
+        {% if not secondaryActorNames or secondaryActorNames == "" or secondaryActorNames == "someone" %}
+            {{mainActorNames}} shifts into a new dance move.
+        {% else %}
+            {{mainActorNames}} and {{secondaryActorNames}} shift into a new dance move.
+        {% endif %}
+    {% else if not secondaryActorNames or secondaryActorNames == "" or secondaryActorNames == "someone" %}
         {{mainActorNames}} shifts to a new position.
     {% else if intent == "dom" %}
         {{mainActorNames}} dictate the next position, {{secondaryActorNames}} obediently adjust.
@@ -56,14 +87,16 @@
 {% else if tton_type == "sex_stop" %}
     {% if default(interrupted, false) %}
         {% if msg and msg != "" %}
-            {{msg}} Participants hastily broke apart, returned to their dressed state, and are no longer in any intimate activity.
+            {{msg}} Participants hastily broke apart{% if isSexual %}, returned to their dressed state,{% endif %} and are no longer in any {% if _isDance %}dance{% else %}intimate activity{% endif %}.
         {% else if interruptReason == "arrest" %}
-            The intimate encounter involving {{mainActorNames}}{% if secondaryActorNames and secondaryActorNames != "" and secondaryActorNames != "someone" %} and {{secondaryActorNames}}{% endif %} was abruptly broken up by crime and guard intervention before finishing. Participants hastily dressed and are no longer in any intimate activity.
+            The {% if _isDance %}dance{% else %}intimate encounter{% endif %} involving {{mainActorNames}}{% if secondaryActorNames and secondaryActorNames != "" and secondaryActorNames != "someone" %} and {{secondaryActorNames}}{% endif %} was abruptly broken up by crime and guard intervention before finishing. Participants {% if isSexual %}hastily dressed and {% endif %}are no longer in any {% if _isDance %}dance{% else %}intimate activity{% endif %}.
         {% else %}
-            The intimate encounter involving {{mainActorNames}}{% if secondaryActorNames and secondaryActorNames != "" and secondaryActorNames != "someone" %} and {{secondaryActorNames}}{% endif %} was abruptly interrupted mid-act by sudden combat and danger. Participants broke apart immediately, returned to their dressed state, and are dealing with the threat.
+            The {% if _isDance %}dance{% else %}intimate encounter{% endif %} involving {{mainActorNames}}{% if secondaryActorNames and secondaryActorNames != "" and secondaryActorNames != "someone" %} and {{secondaryActorNames}}{% endif %} was abruptly interrupted by sudden combat and danger. Participants broke apart immediately{% if isSexual %}, returned to their dressed state,{% endif %} and are dealing with the threat.
         {% endif %}
     {% else %}
-        {% if not secondaryActorNames or secondaryActorNames == "" or secondaryActorNames == "someone" %}
+        {% if _isDance %}
+            {% if msg and msg != "" %}{{msg}} {% endif %}The dance involving {{mainActorNames}}{% if secondaryActorNames and secondaryActorNames != "" and secondaryActorNames != "someone" %} and {{secondaryActorNames}}{% endif %} has finished. They are no longer dancing. Do not use StartDance, StartNewSex, or StartCareScene based on prior encounter history alone unless explicitly proposed again.
+        {% else if not secondaryActorNames or secondaryActorNames == "" or secondaryActorNames == "someone" %}
             {% if isSexual %}
                 {% if msg and msg != "" %}{{msg}} {% endif %}Solo sexual activity of {{mainActorNames}} has finished. Participant returned to their state before encounter, they don't participate in any sexual activities at this moment. Their dressed state returned to initial state.
             {% else %}
@@ -85,9 +118,11 @@
           {% else if intent == "transactional" %}
             Transactional physical activity has finished. There is no ongoing physical activity between {{mainActorNames}} and {{secondaryActorNames}} anymore at this moment.
           {% endif %}
-          The encounter is fully concluded and should not be revisited or re-initiated unless actors explicitly and unambiguously propose it again. Do not use StartNewSex or StartCareScene based on prior encounter history alone.
+          The encounter is fully concluded and should not be revisited or re-initiated unless actors explicitly and unambiguously propose it again. Do not use StartNewSex, StartCareScene, or StartDance based on prior encounter history alone.
         {% endif %}
     {% endif %}
+{% else if tton_type == "thread_escalated" %}
+    {{msg}}
 {% else if tton_type == "sex_continue_thread" %}
     {{msg}}
 {% else if tton_type == "action_decline" %}
@@ -105,7 +140,10 @@
 {% else if tton_type == "virginity_lost_diary" %}
     {{msg}}
 {% else if tton_type == "intent_changed" %}
-    {% if intent == "romantic" %}
+    {% if intent == "platonic" %}
+        {% set mainActorsRole = "initiators" %}
+        {% set secondaryActorsRole = "partners" %}
+    {% else if intent == "romantic" %}
         {% set mainActorsRole = "initiators" %}
         {% set secondaryActorsRole = "followers" %}
     {% else if intent == "lustful" %}
@@ -123,8 +161,12 @@
     {% endif %}
 
     {% if oldIntent != intent %}
-        {% if intent == "romantic" %}
-            {% if oldIntent == "lustful" %}
+        {% if intent == "platonic" %}
+            {% set transisionDescription = "The mood has lightened into a friendly, platonic tone." %}
+        {% else if intent == "romantic" %}
+            {% if oldIntent == "platonic" %}
+                {% set transisionDescription = "What began as friendly has warmed into a genuine romantic connection." %}
+            {% else if oldIntent == "lustful" %}
                 {% set transisionDescription = "The dynamic has shifted from a purely physical desire to a romantic connection." %}
             {% else if oldIntent == "transactional" %}
                 {% set transisionDescription = "What was once a detached, purposeful exchange has blossomed into genuine romantic feelings." %}
@@ -134,7 +176,9 @@
                 {% set transisionDescription = "What was once a non-consensual encounter has transformed into a consensual romantic connection." %}
             {% endif %}
         {% else if intent == "lustful" %}
-            {% if oldIntent == "romantic" %}
+            {% if oldIntent == "platonic" %}
+                {% set transisionDescription = "What began as friendly has turned openly sensual and provocative." %}
+            {% else if oldIntent == "romantic" %}
                 {% set transisionDescription = "The dynamic has shifted from a romantic connection to a purely physical desire." %}
             {% else if oldIntent == "transactional" %}
                 {% set transisionDescription = "What was once a detached, purposeful exchange has evolved into a purely physical desire." %}
@@ -176,17 +220,17 @@
         {% endif %}
 
         {% if not secondaryActorNames or secondaryActorNames == "" or secondaryActorNames == "someone" %}
-            Solo sexual mood of {{mainActorNames}} has shifted from {{oldIntent}} to {{intent}}.
+            {% if _isDance %}Solo dance mood of {{mainActorNames}} has shifted from {{oldIntent}} to {{intent}}.{% else %}Solo sexual mood of {{mainActorNames}} has shifted from {{oldIntent}} to {{intent}}.{% endif %}
         {% else if mainActorsSame or SameMainActors %}
-            Sexual dynamic between {{mainActorNames}} and {{secondaryActorNames}} has shifted. {{transisionDescription}}
+            {% if _isDance %}Dance mood between {{mainActorNames}} and {{secondaryActorNames}} has shifted. {{transisionDescription}}{% else %}Sexual dynamic between {{mainActorNames}} and {{secondaryActorNames}} has shifted. {{transisionDescription}}{% endif %}
         {% else %}
             {{transisionDescription}} {{mainActorNames}} are now the {{mainActorsRole}}, while {{secondaryActorNames}} are the {{secondaryActorsRole}}.
         {% endif %}
     {% else %}
         {% if not secondaryActorNames or secondaryActorNames == "" or secondaryActorNames == "someone" %}
-            Solo sexual mood of {{mainActorNames}} remains {{intent}}.
+            {% if _isDance %}Solo dance mood of {{mainActorNames}} remains {{intent}}.{% else %}Solo sexual mood of {{mainActorNames}} remains {{intent}}.{% endif %}
         {% else %}
-            Sexual dynamic remains {{intent}}. {{mainActorNames}} became the {{mainActorsRole}}, while {{secondaryActorNames}} are the {{secondaryActorsRole}}.
+            {% if _isDance %}Dance mood{% else %}Sexual dynamic{% endif %} remains {{intent}}. {{mainActorNames}} became the {{mainActorsRole}}, while {{secondaryActorNames}} are the {{secondaryActorsRole}}.
         {% endif %}
     {% endif %}
 {% endif %}

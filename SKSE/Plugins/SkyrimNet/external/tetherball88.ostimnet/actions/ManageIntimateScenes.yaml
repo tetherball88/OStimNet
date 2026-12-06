@@ -5,10 +5,15 @@ enabled: true
 parameterMapping:
   - type: dynamic
     name: intent
-    description: State the exact physical change taking place compared to the current animation — always prioritize and describe any new position, sexual act, orientation/gaze, or physical contact narrated or requested by either partner before any speed/pace adjustment.
+    description: State the exact physical change taking place compared to the current animation — always prioritize and describe any new position, sexual act, dance move, escalation into sex, orientation/gaze, or physical contact narrated or requested by either partner before any speed/pace adjustment.
 eligibilityRules:
   - conditions:
       - decoratorName: is_rag_sex_scene_change_available
+        arguments:
+          - currentActor
+        comparisonOperator: ==
+        expectedValue: "available"
+      - decoratorName: is_change_dance_available
         arguments:
           - currentActor
         comparisonOperator: ==
@@ -24,6 +29,11 @@ eligibilityRules:
         comparisonOperator: ==
         expectedValue: "available"
       - decoratorName: is_invite_to_your_sex_available
+        arguments:
+          - currentActor
+        comparisonOperator: ==
+        expectedValue: "available"
+      - decoratorName: is_escalate_to_sex_available
         arguments:
           - currentActor
         comparisonOperator: ==

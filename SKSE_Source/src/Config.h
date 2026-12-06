@@ -104,6 +104,27 @@ struct Config {
     bool ConfirmChangeSexScenePace() const;
     bool ConfirmStopSex() const;
     bool ConfirmStartCareScene() const;
+    bool ConfirmStartDance() const;
+    bool ConfirmChangeDance() const;
+    bool ConfirmEscalateToSex() const;
+
+    /// Player dance duration in seconds (0 = unlimited / open-ended).
+    int DanceDuration() const;
+
+    /// NPC-only dance duration in seconds (always finite: 15..600, default 120).
+    int DanceNpcDurationSeconds() const;
+
+    /// Comma-separated OStim scene tags / action names required for Dance threads (default "ballroom").
+    std::string DanceRequiredTags() const;
+
+    /// Comma-separated OStim scene tags / action names excluded from Dance threads.
+    std::string DanceExcludedTags() const;
+
+    /// When true, passes OStim's NoUndressing flag on Dance threads.
+    bool DanceNoUndressing() const;
+
+    /// When true, navigating to a non-matching animation in a Dance thread bounces back with a toast.
+    bool DanceRestrictNavigation() const;
 
     /// When true, OStimNet considers aggressive intent when selecting scenes.
     bool EnableAggressiveIntent() const;

@@ -408,6 +408,49 @@ bool Config::ConfirmStartCareScene() const {
     return val == "true" || val == "1";
 }
 
+bool Config::ConfirmStartDance() const {
+    std::string val = GetValue("tton.confirmations.startDance", "true");
+    return val == "true" || val == "1";
+}
+
+bool Config::ConfirmChangeDance() const {
+    std::string val = GetValue("tton.confirmations.changeDance", "true");
+    return val == "true" || val == "1";
+}
+
+bool Config::ConfirmEscalateToSex() const {
+    std::string val = GetValue("tton.confirmations.escalateToSex", "true");
+    return val == "true" || val == "1";
+}
+
+int Config::DanceDuration() const {
+    try { return std::clamp(std::stoi(GetValue("tton.settings.danceDuration", "0")), 0, 600); }
+    catch (...) { return 0; }
+}
+
+int Config::DanceNpcDurationSeconds() const {
+    try { return std::clamp(std::stoi(GetValue("tton.dance.npcDurationSeconds", "120")), 15, 600); }
+    catch (...) { return 120; }
+}
+
+std::string Config::DanceRequiredTags() const {
+    return GetValue("tton.dance.requiredTags", "ballroom");
+}
+
+std::string Config::DanceExcludedTags() const {
+    return GetValue("tton.dance.excludedTags", "");
+}
+
+bool Config::DanceNoUndressing() const {
+    std::string val = GetValue("tton.dance.noUndressing", "true");
+    return val == "true" || val == "1";
+}
+
+bool Config::DanceRestrictNavigation() const {
+    std::string val = GetValue("tton.dance.restrictNavigation", "true");
+    return val == "true" || val == "1";
+}
+
 // -----------------------------------------------------------------------------
 // Location Scan
 // -----------------------------------------------------------------------------

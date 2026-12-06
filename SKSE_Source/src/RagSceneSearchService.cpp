@@ -210,6 +210,10 @@ nlohmann::json BuildNavigatorConstraintsJson(
     constraints["slowStart"]             = slowStart;
     constraints["allowSpawnedFurniture"] = Config::GetSingleton().AllowSpawnedFurniture();
     constraints["queryText"]             = normalizedQuery;
+    if (mode == "dance") {
+        constraints["requiredTags"] = Config::GetSingleton().DanceRequiredTags();
+        constraints["excludedTags"] = Config::GetSingleton().DanceExcludedTags();
+    }
 
     if (threadID >= 0) {
         auto& store = ThreadDataStore::GetSingleton();
@@ -231,6 +235,13 @@ std::string BuildActionDirectionHint(
     const std::string& displayNamesJoined,
     const std::vector<std::pair<std::string, std::string>>& nameAndSex) {
     if (nameAndSex.empty()) return {};
+
+    if (mode == "dance") {
+        if (nameAndSex.size() == 1) {
+            return nameAndSex[0].first + " dances solo.";
+        }
+        return displayNamesJoined + " dance together.";
+    }
 
     if (mode == "care") {
         std::string act = activityCsv;
@@ -1018,7 +1029,7 @@ RE::BSScript::LatentStatus RagSceneSearchService::SearchSceneLatent(
     promptCtx["currentSceneDescription"] = currentSceneDesc;
     promptCtx["intent"]                  = params.intent;
     promptCtx["furniture"]               = furnDisplay;
-    promptCtx["activity"]                = (params.mode == "care") ? params.activity : "";
+    promptCtx["activity"]                = (params.mode == "care") ? params.activity : (params.mode == "dance" ? "dancing" : "");
     promptCtx["positionGeometry"]        = "";
     promptCtx["actionDirectionHint"]     = actionDirectionHint;
     promptCtx["reasoning"]               = params.reasoning;
@@ -1040,7 +1051,7 @@ RE::BSScript::LatentStatus RagSceneSearchService::SearchSceneLatent(
     const std::string modeCopy     = params.mode;
     const std::string furnCopy     = params.furnitureType;
     const bool        forceFurn    = params.forceFurniture;
-    const std::string activityCopy = (params.mode == "care") ? params.activity : std::string{};
+    const std::string activityCopy = (params.mode == "care") ? params.activity : (params.mode == "dance" ? std::string("dancing") : std::string{});
     const std::string intentCopy   = params.intent;
     const int         threadID     = params.threadID;
 

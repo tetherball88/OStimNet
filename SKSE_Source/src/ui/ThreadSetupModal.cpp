@@ -227,7 +227,7 @@ namespace OStimNet::UI {
         SKSE::log::info("[ThreadSetupModal] Recorded intent/role shift in timeline + short-lived context: {}", shiftMsg);
     }
 
-    void ThreadSetupModal::ShowExternalThreadSetup(int threadID) {
+    void ThreadSetupModal::ShowExternalThreadSetup(int threadID, ThreadType detectedType) {
         const auto expectedEpoch = GetSessionEpoch();
         auto& store = ThreadDataStore::GetSingleton();
         const auto actors = store.GetActorPtrs(threadID);
@@ -269,6 +269,10 @@ namespace OStimNet::UI {
             });
         }
 
+        const std::string detectedSceneTypeStr =
+            (detectedType == ThreadType::Dance) ? "dance" :
+            (detectedType == ThreadType::Care ? "non_sexual" : "sexual");
+
         ModalRequest req;
         req.modalType = "external_thread_setup";
         req.title = "Configure Scene";
@@ -281,6 +285,7 @@ namespace OStimNet::UI {
             { "actorCount", actorsJson.size() },
             { "actors", std::move(actorsJson) },
             { "enableAggressiveIntent", Config::GetSingleton().EnableAggressiveIntent() },
+            { "detectedSceneType", detectedSceneTypeStr },
         };
         req.buttons.push_back(ModalButton::Make("confirm", "Confirm", ModalButtonVariant::Primary));
         req.buttons.push_back(ModalButton::Make("cancel", "Cancel", ModalButtonVariant::Secondary));
@@ -320,7 +325,11 @@ namespace OStimNet::UI {
                 }
 
                 const std::string sceneType = ToLowerCopy(resp.GetString("sceneType", "sexual"));
-                const bool isSexual = (sceneType != "non_sexual");
+                ThreadType chosenType = ThreadTypeFromString(sceneType);
+                if (chosenType == ThreadType::Unset) {
+                    chosenType = ThreadType::Sexual;
+                }
+                const bool isSexual = (chosenType == ThreadType::Sexual);
                 std::string intentLower = ToLowerCopy(resp.GetString("intent", isSexual ? "romantic" : "platonic"));
                 if (intentLower.empty()) {
                     intentLower = isSexual ? "romantic" : "platonic";
@@ -357,17 +366,17 @@ namespace OStimNet::UI {
 
                 storeInner.SetOStimNet(threadID, true);
                 storeInner.SetIntent(threadID, IntentFromString(intentLower));
-                storeInner.SetSexual(threadID, isSexual);
+                storeInner.SetThreadType(threadID, chosenType);
                 storeInner.SetMainActors(threadID, std::move(mainActors));
                 storeInner.SetSecondaryActors(threadID, std::move(secondaryActors));
 
                 if (auto* listener = OStimEventListener::GetInstance()) {
                     listener->ClaimPendingNonOStimNetThread(threadID);
                     SKSE::log::info(
-                        "[ThreadSetupModal] Claimed external thread {} (intent={}, isSexual={})",
+                        "[ThreadSetupModal] Claimed external thread {} (intent={}, threadType={})",
                         threadID,
                         intentLower,
-                        isSexual);
+                        ThreadTypeToString(chosenType));
                 }
 
                 if (currentActors.size() == 1) {

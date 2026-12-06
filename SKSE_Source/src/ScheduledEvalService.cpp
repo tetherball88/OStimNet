@@ -103,9 +103,9 @@ bool ScheduledEvalService::TriggerPlayerAdvance() {
         return false;
     }
 
-    auto sexual = store.GetSexual(threadID);
-    if (!sexual.value_or(false)) {
-        SKSE::log::info("ScheduledEvalService: manual advance skipped - thread {} is not sexual", threadID);
+    const ThreadType tt = store.GetThreadType(threadID);
+    if (tt != ThreadType::Sexual && tt != ThreadType::Dance) {
+        SKSE::log::info("ScheduledEvalService: manual advance skipped - thread {} type '{}' is not sexual or dance", threadID, ThreadTypeToString(tt));
         return false;
     }
 
@@ -238,9 +238,9 @@ void ScheduledEvalService::RunLoop() {
                 SKSE::log::debug("ScheduledEvalService: thread {} — not OStimNet, skipping", threadID);
                 continue;
             }
-            auto sexual = store.GetSexual(threadID);
-            if (!sexual.value_or(false)) {
-                SKSE::log::debug("ScheduledEvalService: thread {} — not sexual, skipping", threadID);
+            const ThreadType tt = store.GetThreadType(threadID);
+            if (tt != ThreadType::Sexual && tt != ThreadType::Dance) {
+                SKSE::log::debug("ScheduledEvalService: thread {} — type '{}' is not sexual or dance, skipping", threadID, ThreadTypeToString(tt));
                 continue;
             }
 

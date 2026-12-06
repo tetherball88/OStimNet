@@ -17880,6 +17880,7 @@ var __privateSet = (obj, member, value, setter) => (__accessCheck(obj, member, "
   };
   const SCENE_TYPE_OPTIONS = [
     { value: "sexual", label: "Sexual Encounter" },
+    { value: "dance", label: "Dance" },
     { value: "non_sexual", label: "Non-Sexual / Affectionate" }
   ];
   const SEXUAL_INTENT_OPTIONS = [
@@ -17900,6 +17901,11 @@ var __privateSet = (obj, member, value, setter) => (__accessCheck(obj, member, "
     { value: "lustful", label: "Lustful" },
     { value: "transactional", label: "Transactional" }
   ];
+  function normalizeSceneType(raw) {
+    if (raw === "dance") return "dance";
+    if (raw === "non_sexual" || raw === "care") return "non_sexual";
+    return "sexual";
+  }
   function getRoleLabel(intent) {
     switch (intent) {
       case "transactional":
@@ -17916,23 +17922,27 @@ var __privateSet = (obj, member, value, setter) => (__accessCheck(obj, member, "
     modal,
     onSubmit
   }) => {
-    var _a2;
+    var _a2, _b;
     const isSubmitting = useModalStore((s) => s.isSubmitting);
     const actors = Array.isArray((_a2 = modal.customData) == null ? void 0 : _a2.actors) ? modal.customData.actors : [];
-    const [sceneType, setSceneType] = reactExports.useState("sexual");
-    const [intent, setIntent] = reactExports.useState("romantic");
+    const initialSceneType = normalizeSceneType((_b = modal.customData) == null ? void 0 : _b.detectedSceneType);
+    const initialIntent = initialSceneType === "sexual" ? "romantic" : "platonic";
+    const [sceneType, setSceneType] = reactExports.useState(initialSceneType);
+    const [intent, setIntent] = reactExports.useState(initialIntent);
     const [checkedIds, setCheckedIds] = reactExports.useState(
       () => actors.length >= 2 ? [actors[0].id] : actors.map((a) => a.id)
     );
     reactExports.useEffect(() => {
-      setSceneType("sexual");
-      setIntent("romantic");
+      var _a3;
+      const detected = normalizeSceneType((_a3 = modal.customData) == null ? void 0 : _a3.detectedSceneType);
+      setSceneType(detected);
+      setIntent(detected === "sexual" ? "romantic" : "platonic");
       setCheckedIds(actors.length >= 2 ? [actors[0].id] : actors.map((a) => a.id));
     }, [modal.modalId]);
     const handleSceneTypeChange = (nextType) => {
-      const normalized = nextType === "non_sexual" ? "non_sexual" : "sexual";
+      const normalized = normalizeSceneType(nextType);
       setSceneType(normalized);
-      if (normalized === "non_sexual") {
+      if (normalized !== "sexual") {
         if (intent !== "platonic" && intent !== "romantic" && intent !== "lustful" && intent !== "transactional") {
           setIntent("platonic");
         }
@@ -17945,7 +17955,7 @@ var __privateSet = (obj, member, value, setter) => (__accessCheck(obj, member, "
         (prev) => prev.includes(id2) ? prev.filter((item) => item !== id2) : [...prev, id2]
       );
     };
-    const headerTone = intent === "ai" ? "ai" : intent === "aggressive" ? "danger" : intent === "dom" ? "warning" : sceneType === "non_sexual" ? "success" : "default";
+    const headerTone = intent === "ai" ? "ai" : intent === "aggressive" ? "danger" : intent === "dom" ? "warning" : sceneType === "non_sexual" || sceneType === "dance" ? "success" : "default";
     const intentOptions = sceneType === "sexual" ? SEXUAL_INTENT_OPTIONS : NON_SEXUAL_INTENT_OPTIONS;
     const roleLabel = getRoleLabel(intent);
     const needsRoleSelection = intent !== "ai" && actors.length >= 2;

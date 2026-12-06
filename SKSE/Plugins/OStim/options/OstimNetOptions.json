@@ -26,6 +26,17 @@
             }
         },
         {
+            "name": "EscalateToSex",
+            "page": "OStimNet",
+            "states": {
+                "0": {
+                    "icon": "OStimNet/OStimIntentLustful",
+                    "description": "Escalate current dance or care scene into sex",
+                    "function": "TTON_OStimOptions/EscalateToSex"
+                }
+            }
+        },
+        {
             "name": "IntentOptionRomantic",
             "page": "ChangeIntent",
             "states": {

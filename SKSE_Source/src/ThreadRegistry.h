@@ -36,6 +36,36 @@ inline std::string FormatActorList(const std::vector<std::string>& names, const 
 }
 
 // -------------------------------------------------------------------------
+// Thread category — replaces binary sexual/non-sexual split while preserving
+// backward-compatible GetSexual() / isSexual helpers (Sexual == true).
+// -------------------------------------------------------------------------
+enum class ThreadType {
+    Unset = -1,
+    Sexual,
+    Care,
+    Dance
+};
+
+inline const char* ThreadTypeToString(ThreadType t) {
+    switch (t) {
+        case ThreadType::Sexual: return "sexual";
+        case ThreadType::Care:   return "care";
+        case ThreadType::Dance:  return "dance";
+        default:                 return "unset";
+    }
+}
+
+inline ThreadType ThreadTypeFromString(const std::string& s) {
+    std::string lower = s;
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (lower == "sexual" || lower == "sex") return ThreadType::Sexual;
+    if (lower == "care" || lower == "non_sexual" || lower == "nonsexual" || lower == "affection") return ThreadType::Care;
+    if (lower == "dance" || lower == "dancing") return ThreadType::Dance;
+    return ThreadType::Unset;
+}
+
+// -------------------------------------------------------------------------
 // Thread lifecycle phases.
 //
 //  Claiming — a claim token was allocated by ClaimThread before the OStim
@@ -96,6 +126,7 @@ enum class TimelineEntryKind {
     Scene,
     Continuation,
     IntentChanged,
+    Escalated,
     Pullout,
     Climax,
     Milestone,
@@ -108,6 +139,7 @@ inline const char* TimelineEntryKindToLabel(TimelineEntryKind k) {
         case TimelineEntryKind::Scene:         return "Scene";
         case TimelineEntryKind::Continuation:  return "Joined/Changed";
         case TimelineEntryKind::IntentChanged: return "Dynamic Shift";
+        case TimelineEntryKind::Escalated:     return "Escalated";
         case TimelineEntryKind::Pullout:       return "Pullout";
         case TimelineEntryKind::Climax:        return "Climax";
         case TimelineEntryKind::Milestone:     return "Milestone";
@@ -153,6 +185,7 @@ struct EncounterStopSnapshot {
     int                        threadID     = -1;
     bool                       isOStimNet   = false;
     bool                       isSexual     = false;
+    ThreadType                 threadType   = ThreadType::Unset;
     Intent                     intent       = Intent::Unset;
     std::string                actorNames;
     std::string                mainActorNames;
@@ -189,10 +222,10 @@ public:
     // =========================================================================
 
     // Allocates a claim token and stores all OStimNet thread metadata.
-    // Call from the ClaimThread Papyrus native before OThreadBuilder.Start().
+    // Call from ClaimThread / ClaimThreadWithType before OThreadBuilder.Start().
     // Returns a monotonically-increasing token that uniquely identifies this
     // pending start.
-    int AllocateClaimToken(Intent intent, bool isSexual,
+    int AllocateClaimToken(Intent intent, ThreadType threadType,
                            std::vector<RE::Actor*> mainActors,
                            std::vector<RE::Actor*> secondaryActors) {
         std::lock_guard<std::recursive_mutex> lock(_mutex);
@@ -210,13 +243,23 @@ public:
         int token = _nextClaimToken++;
         auto& rec = _claimRecords[token];
         rec.intent          = intent;
-        rec.isSexual        = isSexual;
+        rec.threadType      = (threadType == ThreadType::Unset) ? ThreadType::Sexual : threadType;
         rec.mainActors      = std::move(mainActors);
         rec.secondaryActors = std::move(secondaryActors);
         rec.claimedAt       = now;
-        SKSE::log::info("ThreadRegistry: AllocateClaimToken -> token={} intent={} isSexual={}",
-            token, IntentToString(intent), isSexual);
+        SKSE::log::info("ThreadRegistry: AllocateClaimToken -> token={} intent={} threadType={}",
+            token, IntentToString(intent), ThreadTypeToString(rec.threadType));
         return token;
+    }
+
+    int AllocateClaimToken(Intent intent, bool isSexual,
+                           std::vector<RE::Actor*> mainActors,
+                           std::vector<RE::Actor*> secondaryActors) {
+        return AllocateClaimToken(
+            intent,
+            isSexual ? ThreadType::Sexual : ThreadType::Care,
+            std::move(mainActors),
+            std::move(secondaryActors));
     }
 
     // Binds a previously allocated claim token to the actual OStim threadID.
@@ -248,13 +291,13 @@ public:
         state.claimedAt       = std::chrono::steady_clock::now();
         state.intent          = it->second.intent;
         state.intentHasBeenSet = true;
-        state.sexual          = it->second.isSexual;
+        state.threadType      = it->second.threadType;
         state.mainActors      = std::move(it->second.mainActors);
         state.secondaryActors = std::move(it->second.secondaryActors);
         state.isOStimNet      = true;
         _claimRecords.erase(it);
-        SKSE::log::info("ThreadRegistry: ConfirmClaim token={} -> threadID={} intent={} isSexual={}",
-            token, threadID, IntentToString(state.intent), state.sexual.value_or(false));
+        SKSE::log::info("ThreadRegistry: ConfirmClaim token={} -> threadID={} intent={} threadType={}",
+            token, threadID, IntentToString(state.intent), ThreadTypeToString(state.threadType));
         return true;
     }
 
@@ -297,7 +340,7 @@ public:
             it->second.claimToken       = -1;
             it->second.intent           = Intent::Unset;
             it->second.intentHasBeenSet = false;
-            it->second.sexual.reset();
+            it->second.threadType       = ThreadType::Unset;
             it->second.mainActors.clear();
             it->second.secondaryActors.clear();
             it->second.isOStimNet       = false;
@@ -340,6 +383,30 @@ public:
             }
         }
         return false;
+    }
+
+    void DiscardPendingClaimsForActors(const std::vector<uint32_t>& threadActorFormIDs) {
+        std::lock_guard<std::recursive_mutex> lock(_mutex);
+        for (auto it = _claimRecords.begin(); it != _claimRecords.end();) {
+            bool matched = false;
+            auto checkList = [&](const std::vector<RE::Actor*>& list) {
+                for (const auto* actor : list) {
+                    if (!actor) continue;
+                    uint32_t fid = static_cast<uint32_t>(actor->GetFormID());
+                    if (std::find(threadActorFormIDs.begin(), threadActorFormIDs.end(), fid) != threadActorFormIDs.end()) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            matched = checkList(it->second.mainActors) || checkList(it->second.secondaryActors);
+            if (matched) {
+                SKSE::log::info("ThreadRegistry: discarding redundant pending claim token={} (handled by continuation)", it->first);
+                it = _claimRecords.erase(it);
+            } else {
+                ++it;
+            }
+        }
     }
 
     // =========================================================================
@@ -405,7 +472,7 @@ public:
         std::lock_guard<std::recursive_mutex> lock(_mutex);
         auto it = _threads.find(threadID);
         if (it == _threads.end()) return false;
-        if (!it->second.sexual.value_or(false)) return false;
+        if (it->second.threadType != ThreadType::Sexual) return false;
         return it->second.isUndressing;
     }
 
@@ -706,16 +773,41 @@ public:
         return it != _threads.end() && it->second.intentHasBeenSet;
     }
 
-    void SetSexual(int threadID, bool isSexual) {
+    void SetThreadType(int threadID, ThreadType type) {
         std::lock_guard<std::recursive_mutex> lock(_mutex);
-        SKSE::log::info("ThreadRegistry: thread {} SetSexual -> {}", threadID, isSexual);
-        _threads[threadID].sexual = isSexual;
+        SKSE::log::info("ThreadRegistry: thread {} SetThreadType -> {}", threadID, ThreadTypeToString(type));
+        _threads[threadID].threadType = type;
+    }
+
+    ThreadType GetThreadType(int threadID) const {
+        std::lock_guard<std::recursive_mutex> lock(_mutex);
+        auto it = _threads.find(threadID);
+        return it != _threads.end() ? it->second.threadType : ThreadType::Unset;
+    }
+
+    bool IsSexual(int threadID) const {
+        return GetThreadType(threadID) == ThreadType::Sexual;
+    }
+
+    bool IsCare(int threadID) const {
+        return GetThreadType(threadID) == ThreadType::Care;
+    }
+
+    bool IsDance(int threadID) const {
+        return GetThreadType(threadID) == ThreadType::Dance;
+    }
+
+    void SetSexual(int threadID, bool isSexual) {
+        SetThreadType(threadID, isSexual ? ThreadType::Sexual : ThreadType::Care);
     }
 
     std::optional<bool> GetSexual(int threadID) const {
         std::lock_guard<std::recursive_mutex> lock(_mutex);
         auto it = _threads.find(threadID);
-        return it != _threads.end() ? it->second.sexual : std::nullopt;
+        if (it == _threads.end() || it->second.threadType == ThreadType::Unset) {
+            return std::nullopt;
+        }
+        return it->second.threadType == ThreadType::Sexual;
     }
 
     void SetContinuation(int threadID, bool isContinuation) {
@@ -724,6 +816,7 @@ public:
         state.continuation = isContinuation;
         if (!isContinuation) {
             state.overrideIntent = Intent::Unset;
+            state.overrideThreadType = ThreadType::Unset;
             state.overrideMainActors.clear();
             state.overrideSecondaryActors.clear();
         }
@@ -735,21 +828,32 @@ public:
         return it != _threads.end() && it->second.continuation;
     }
 
-    // Stores LLM-evaluated actor roles and intent to use when the continuation
-    // thread starts, instead of copying stale data from the old thread.
-    // Call before SetThreadContinuation + the hot-swap that ends the thread.
+    // Stores LLM-evaluated actor roles, intent, and optional threadType upgrade to use
+    // when the continuation thread starts, instead of copying stale data from the old thread.
+    // Call before SetThreadContinuation + the hot-swap or escalation restart that ends the thread.
     void SetContinuationOverride(int threadID, Intent intent,
                                   std::vector<RE::Actor*> mainActors,
-                                  std::vector<RE::Actor*> secondaryActors) {
+                                  std::vector<RE::Actor*> secondaryActors,
+                                  ThreadType overrideThreadType = ThreadType::Unset) {
         std::lock_guard<std::recursive_mutex> lock(_mutex);
         auto& state = _threads[threadID];
         state.overrideIntent          = intent;
+        state.overrideThreadType      = overrideThreadType;
         state.overrideMainActors      = std::move(mainActors);
         state.overrideSecondaryActors = std::move(secondaryActors);
-        SKSE::log::info("ThreadRegistry: SetContinuationOverride thread={} intent={} main={} secondary={}",
-            threadID, IntentToString(intent),
+        SKSE::log::info("ThreadRegistry: SetContinuationOverride thread={} intent={} overrideType={} main={} secondary={}",
+            threadID, IntentToString(intent), ThreadTypeToString(overrideThreadType),
             FormatActorNames(state.overrideMainActors),
             FormatActorNames(state.overrideSecondaryActors));
+    }
+
+    ThreadType ConsumeContinuationEscalatedFrom(int threadID) {
+        std::lock_guard<std::recursive_mutex> lock(_mutex);
+        auto it = _threads.find(threadID);
+        if (it == _threads.end()) return ThreadType::Unset;
+        ThreadType from = it->second.lastEscalatedFrom;
+        it->second.lastEscalatedFrom = ThreadType::Unset;
+        return from;
     }
 
     bool HasContinuationOverride(int threadID) const {
@@ -1038,28 +1142,39 @@ public:
         const ThreadState& old = oldIt->second;
         ThreadState& nw        = _threads[newThreadID];
 
-        // Check whether Papyrus pre-set override actors (actor-add path).
-        // If so, use those instead of copying stale data from the old thread.
-        bool hasOverride = !nw.overrideMainActors.empty();
+        // Check whether Papyrus pre-set override actors or threadType (actor-add or escalation path).
+        // Overrides are set on oldThreadID before stopping it, so read from `old`!
+        const bool hasOverride = !old.overrideMainActors.empty() || old.overrideThreadType != ThreadType::Unset;
+        const ThreadType prevType = old.threadType;
+        const ThreadType nextOverrideType = old.overrideThreadType;
+        nw.lastEscalatedFrom = ThreadType::Unset;
 
         if (hasOverride) {
-            // Actor-add path (same-ID or different-ID): use LLM-evaluated values.
-            // sexual and isOStimNet are already correct on the thread entry —
-            // for same-ID they were never cleared; for different-ID copy from old.
-            nw.intent           = nw.overrideIntent != Intent::Unset ? nw.overrideIntent : old.intent;
+            nw.intent           = old.overrideIntent != Intent::Unset ? old.overrideIntent : old.intent;
             nw.intentHasBeenSet = true;
+            if (nextOverrideType != ThreadType::Unset) {
+                nw.threadType = nextOverrideType;
+            } else if (oldThreadID != newThreadID) {
+                nw.threadType = old.threadType;
+            }
             if (oldThreadID != newThreadID) {
-                nw.sexual     = old.sexual;
                 nw.isOStimNet = old.isOStimNet;
             }
-            nw.mainActors      = std::move(nw.overrideMainActors);
-            nw.secondaryActors = std::move(nw.overrideSecondaryActors);
-            // currentPosition intentionally NOT copied —
-            // HandleStart will compute a fresh description from the new thread.
-            SKSE::log::info("ThreadRegistry: CopyStateForContinuation (override{}) intent={} sexual={} isOStimNet={}",
+            if (prevType != ThreadType::Sexual && nw.threadType == ThreadType::Sexual) {
+                nw.lastEscalatedFrom = (prevType == ThreadType::Unset) ? ThreadType::Care : prevType;
+            }
+            if (!old.overrideMainActors.empty()) {
+                nw.mainActors      = old.overrideMainActors;
+                nw.secondaryActors = old.overrideSecondaryActors;
+            } else if (oldThreadID != newThreadID) {
+                nw.mainActors      = old.mainActors;
+                nw.secondaryActors = old.secondaryActors;
+            }
+            SKSE::log::info("ThreadRegistry: CopyStateForContinuation (override{}) intent={} threadType={} escalatedFrom={} isOStimNet={}",
                 oldThreadID == newThreadID ? " same-ID" : "",
                 IntentToString(nw.intent),
-                nw.sexual.has_value() ? (nw.sexual.value() ? "true" : "false") : "unset",
+                ThreadTypeToString(nw.threadType),
+                ThreadTypeToString(nw.lastEscalatedFrom),
                 nw.isOStimNet);
             SKSE::log::info("ThreadRegistry: CopyStateForContinuation (override) mainActors={}", FormatActorNames(nw.mainActors));
             SKSE::log::info("ThreadRegistry: CopyStateForContinuation (override) secondaryActors={}", FormatActorNames(nw.secondaryActors));
@@ -1067,14 +1182,13 @@ public:
             // Swap path (different IDs, no override): copy state from old thread.
             nw.intent              = old.intent;
             nw.intentHasBeenSet    = old.intentHasBeenSet;
-            nw.sexual              = old.sexual;
+            nw.threadType          = old.threadType;
             nw.isOStimNet          = old.isOStimNet;
             nw.mainActors          = old.mainActors;
             nw.currentPosition     = old.currentPosition;
-            // currentPosition intentionally NOT copied — always refetched by HandleStart.
-            SKSE::log::info("ThreadRegistry: CopyStateForContinuation (swap) intent={} sexual={} isOStimNet={} position='{}'",
+            SKSE::log::info("ThreadRegistry: CopyStateForContinuation (swap) intent={} threadType={} isOStimNet={} position='{}'",
                 IntentToString(nw.intent),
-                nw.sexual.has_value() ? (nw.sexual.value() ? "true" : "false") : "unset",
+                ThreadTypeToString(nw.threadType),
                 nw.isOStimNet,
                 nw.currentPosition);
             SKSE::log::info("ThreadRegistry: CopyStateForContinuation (swap) mainActors={}", FormatActorNames(nw.mainActors));
@@ -1083,7 +1197,7 @@ public:
         }
 
         // Copy undressing state & encounter timeline — continuation always inherits predecessor's history.
-        nw.isUndressing = old.isUndressing;
+        nw.isUndressing = (nw.lastEscalatedFrom != ThreadType::Unset) ? false : old.isUndressing;
         if (oldThreadID != newThreadID) {
             nw.playerCrimeGoldAtStart = old.playerCrimeGoldAtStart;
             nw.crimeGoldSnapshotted   = old.crimeGoldSnapshotted;
@@ -1105,8 +1219,13 @@ public:
         // after all reads prevents continuation = true from sticking until the
         // real thread end.
         oldIt->second.continuation = false;
+        oldIt->second.overrideIntent = Intent::Unset;
+        oldIt->second.overrideThreadType = ThreadType::Unset;
+        oldIt->second.overrideMainActors.clear();
+        oldIt->second.overrideSecondaryActors.clear();
         nw.continuation            = false;
         nw.overrideIntent          = Intent::Unset;
+        nw.overrideThreadType      = ThreadType::Unset;
         nw.overrideMainActors.clear();
         nw.overrideSecondaryActors.clear();
 
@@ -1179,12 +1298,14 @@ public:
         state.continuation             = false;
         state.intent                   = Intent::Unset;
         state.intentHasBeenSet         = false;
-        state.sexual.reset();
+        state.threadType               = ThreadType::Unset;
         state.isUndressing             = false;
         state.isOStimNet               = false;
         state.mainActors.clear();
         state.secondaryActors.clear();
         state.overrideIntent           = Intent::Unset;
+        state.overrideThreadType       = ThreadType::Unset;
+        state.lastEscalatedFrom        = ThreadType::Unset;
         state.overrideMainActors.clear();
         state.overrideSecondaryActors.clear();
         state.currentPosition.clear();
@@ -1524,7 +1645,8 @@ public:
         if (it != _threads.end()) {
             const auto& state          = it->second;
             snap.isOStimNet            = state.isOStimNet;
-            snap.isSexual              = state.sexual.value_or(false);
+            snap.threadType            = state.threadType;
+            snap.isSexual              = (state.threadType == ThreadType::Sexual);
             snap.intent                = state.intent;
             snap.actorFormIDs          = state.actors.formIDs;
             snap.actorNames            = FormatActorList(state.actors.names);
@@ -1568,6 +1690,7 @@ public:
         ThreadPhase                phase                    = ThreadPhase::Pending;
         bool                       isOStimNet               = false;
         std::optional<bool>        sexual;
+        ThreadType                 threadType               = ThreadType::Unset;
         Intent                     intent                   = Intent::Unset;
         bool                       intentHasBeenSet         = false;
         bool                       isUndressing             = false;
@@ -1611,7 +1734,10 @@ public:
             snap.threadID                 = tid;
             snap.phase                    = state.phase;
             snap.isOStimNet               = state.isOStimNet;
-            snap.sexual                   = state.sexual;
+            snap.threadType               = state.threadType;
+            snap.sexual                   = (state.threadType == ThreadType::Unset)
+                                              ? std::nullopt
+                                              : std::optional<bool>(state.threadType == ThreadType::Sexual);
             snap.intent                   = state.intent;
             snap.intentHasBeenSet         = state.intentHasBeenSet;
             snap.isUndressing             = state.isUndressing;
@@ -1654,7 +1780,7 @@ private:
     // -----------------------------------------------------------------
     struct ClaimRecord {
         Intent                                intent          = Intent::Unset;
-        bool                                  isSexual        = false;
+        ThreadType                            threadType      = ThreadType::Sexual;
         std::vector<RE::Actor*>               mainActors;
         std::vector<RE::Actor*>               secondaryActors;
         std::chrono::steady_clock::time_point claimedAt{};
@@ -1684,15 +1810,17 @@ private:
         ActorEntry              actors;
         Intent                  intent           = Intent::Unset;
         bool                    intentHasBeenSet = false;
-        std::optional<bool>     sexual;
+        ThreadType              threadType       = ThreadType::Unset;
         bool                    continuation     = false;
         bool                    isOStimNet       = false;
         std::vector<RE::Actor*> mainActors;
         std::vector<RE::Actor*> secondaryActors;
         // Continuation override: set by SetContinuationOverride() before an actor-add
-        // hot-swap. When non-empty, CopyStateForContinuation uses these values instead
-        // of copying from the old thread, and skips stale currentPosition.
+        // hot-swap or escalation restart. When non-empty, CopyStateForContinuation uses
+        // these values instead of copying from the old thread, and skips stale currentPosition.
         Intent                  overrideIntent         = Intent::Unset;
+        ThreadType              overrideThreadType     = ThreadType::Unset;
+        ThreadType              lastEscalatedFrom      = ThreadType::Unset;
         std::vector<RE::Actor*> overrideMainActors;
         std::vector<RE::Actor*> overrideSecondaryActors;
         // Per-thread spectators: spectatorFormID → targetActorFormID

@@ -8,18 +8,43 @@
             {% set sceneDescription = scene.description %}
             {% set actors = scene.actors %}
             {% set spectators = scene.spectators %}
+            {% set isDance = default(scene.threadType, "") == "dance" %}
             {% if length(scenes) > 1 %}
                 #### Scene {{ loop.index }}:
             {% endif %}
 
             {% if contains(spectators, to_string(npc.UUID)) %}
+                {% if isDance %}
+                - **{{npcName}}** is currently watching the dance as an audience member.
+                {% else %}
                 - **{{npcName}}** is currently observing the scene as a spectator.
+                {% endif %}
             {% endif %}
 
             {% if contains(actors, to_string(npc.UUID)) %}
                 {% set participantRole = "" %}
                 {% if length(actors) == 1 %}
-                    {% set participantRole = npcName + " is engaging in solo intimate activity (masturbation)." %}
+                    {% if scene.isSexual %}
+                        {% set participantRole = npcName + " is engaging in solo intimate activity (masturbation)." %}
+                    {% else if isDance %}
+                        {% set participantRole = npcName + " is dancing solo." %}
+                    {% else %}
+                        {% set participantRole = npcName + " is engaging in a quiet solo moment." %}
+                    {% endif %}
+                {% else if isDance %}
+                    {% if contains(scene.mainActorNames, to_string(npcData.name)) %}
+                        {% if scene.intent == "transactional" %}
+                            {% set participantRole = npcName + " is receiving a hired dance performance in exchange for benefit." %}
+                        {% else %}
+                            {% set participantRole = npcName + " started this dance." %}
+                        {% endif %}
+                    {% else %}
+                        {% if scene.intent == "transactional" %}
+                            {% set participantRole = npcName + " is performing a hired dance in exchange for benefit." %}
+                        {% else %}
+                            {% set participantRole = npcName + " is dancing along." %}
+                        {% endif %}
+                    {% endif %}
                 {% else if contains(scene.mainActorNames, to_string(npcData.name)) %}
                     {% if scene.intent == "transactional" %}
                         {% if scene.isSexual %}
@@ -53,11 +78,19 @@
                         {% endif %}
                     {% endif %}
                 {% endif %}
+                {% if isDance %}
+                - **{{npcName}}** is currently dancing. {{participantRole}}
+                {% else %}
                 - **{{npcName}}** is directly participating in this intimate activity. {{participantRole}}
+                {% endif %}
             {% else %}
                 {% if has_line_of_sight(npc.UUID, at(actors, 0)) or distance_between(npc.UUID, at(actors, 0)) < 500 %}
                     {# NPC can see and hear the scene #}
+                    {% if isDance %}
+                    - **{{npcName}}** can clearly see the dancing nearby.
+                    {% else %}
                     - **{{npcName}}** is observing closely this intimate encounter.
+                    {% endif %}
                 {% else if scene.isSexual and distance_between(npc.UUID, at(actors, 0)) < 900 %}
                     {# NPC can hear the scene clearly #}
                     - **{{npcName}}** can clearly hear that someone is having sex.
@@ -73,7 +106,27 @@
                 {% if contains(actors, to_string(responseTarget.UUID)) %}
                     {% set participantRole = "" %}
                     {% if length(actors) == 1 %}
-                        {% set participantRole = responseTargetName + " is engaging in solo intimate activity (masturbation)." %}
+                        {% if scene.isSexual %}
+                            {% set participantRole = responseTargetName + " is engaging in solo intimate activity (masturbation)." %}
+                        {% else if isDance %}
+                            {% set participantRole = responseTargetName + " is dancing solo." %}
+                        {% else %}
+                            {% set participantRole = responseTargetName + " is engaging in a quiet solo moment." %}
+                        {% endif %}
+                    {% else if isDance %}
+                        {% if contains(scene.mainActorNames, targetNpcData.name) %}
+                            {% if scene.intent == "transactional" %}
+                                {% set participantRole = responseTargetName + " is receiving a hired dance performance in exchange for benefit." %}
+                            {% else %}
+                                {% set participantRole = responseTargetName + " started this dance." %}
+                            {% endif %}
+                        {% else %}
+                            {% if scene.intent == "transactional" %}
+                                {% set participantRole = responseTargetName + " is performing a hired dance in exchange for benefit." %}
+                            {% else %}
+                                {% set participantRole = responseTargetName + " is dancing along." %}
+                            {% endif %}
+                        {% endif %}
                     {% else if contains(scene.mainActorNames, targetNpcData.name) %}
                         {% if scene.intent == "transactional" %}
                             {% if scene.isSexual %}
@@ -107,11 +160,19 @@
                             {% endif %}
                         {% endif %}
                     {% endif %}
+                    {% if isDance %}
+                    - **{{responseTargetName}}** is currently dancing. {{participantRole}}
+                    {% else %}
                     - **{{responseTargetName}}** is directly participating in this intimate activity. {{participantRole}}
+                    {% endif %}
                 {% else %}
                     {% if has_line_of_sight(responseTarget.UUID, npc.UUID) or distance_between(responseTarget.UUID, npc.UUID) < 500 %}
                         {# NPC can see and hear the scene #}
+                        {% if isDance %}
+                        - **{{responseTargetName}}** can clearly see the dancing nearby.
+                        {% else %}
                         - **{{responseTargetName}}** is observing closely this intimate encounter.
+                        {% endif %}
                     {% else if scene.isSexual and distance_between(responseTarget.UUID, npc.UUID) < 900 %}
                         {# NPC can hear the scene clearly #}
                         - **{{responseTargetName}}** can clearly hear that someone is having sex.
@@ -121,9 +182,40 @@
                     {% endif %}
                 {% endif %}
             {% endif %}
-            {% if length(actors) == 1 or not scene.secondaryActorNames or scene.secondaryActorNames == "" or scene.secondaryActorNames == "someone" %}
-                It is a solo intimate encounter (masturbation).
-                {{scene.mainActorNames}} is engaging in solo sexual pleasure.
+            {% if isDance %}
+                {% if length(actors) == 1 or not scene.secondaryActorNames or scene.secondaryActorNames == "" or scene.secondaryActorNames == "someone" %}
+                    {% if scene.intent == "platonic" %}
+                        It is a lively, lighthearted solo dance. {{scene.mainActorNames}} is dancing on their own in high spirits.
+                    {% else if scene.intent == "romantic" %}
+                        It is a graceful, expressive solo dance by {{scene.mainActorNames}}.
+                    {% else if scene.intent == "lustful" %}
+                        It is a sensual, provocative solo dance by {{scene.mainActorNames}}.
+                    {% else if scene.intent == "transactional" %}
+                        It is a hired solo dance performance by {{scene.mainActorNames}} in exchange for coin, tips, or favors.
+                    {% else %}
+                        {{scene.mainActorNames}} is dancing solo.
+                    {% endif %}
+                {% else if scene.intent == "platonic" %}
+                    It is a friendly, lively dance driven by camaraderie or celebration with no romantic undertones.
+                    {{scene.mainActorNames}} started the dance and {{scene.secondaryActorNames}} joined in.
+                {% else if scene.intent == "romantic" %}
+                    It is a tender, romantic dance rooted in genuine affection and emotional warmth.
+                    {{scene.mainActorNames}} and {{scene.secondaryActorNames}} are dancing closely together.
+                {% else if scene.intent == "lustful" %}
+                    It is a sensual, provocative dance charged with physical attraction and flirting (still dancing, not sex).
+                    {{scene.mainActorNames}} and {{scene.secondaryActorNames}} are dancing together closely.
+                {% else if scene.intent == "transactional" %}
+                    It is a hired dance performance where {{scene.secondaryActorNames}} is dancing for or with {{scene.mainActorNames}} in exchange for coin, tips, or favors.
+                {% else %}
+                    {{scene.mainActorNames}} and {{scene.secondaryActorNames}} are dancing together.
+                {% endif %}
+            {% else if length(actors) == 1 or not scene.secondaryActorNames or scene.secondaryActorNames == "" or scene.secondaryActorNames == "someone" %}
+                {% if scene.isSexual %}
+                    It is a solo intimate encounter (masturbation).
+                    {{scene.mainActorNames}} is engaging in solo sexual pleasure.
+                {% else %}
+                    It is a quiet solo moment for {{scene.mainActorNames}}.
+                {% endif %}
             {% else if scene.intent == "platonic" or intent == "platonic" %}
                 It is a friendly non-sexual encounter driven by companionship, kinship, or mutual trust between the participants.
                 {{scene.mainActorNames}} initiated this encounter and {{scene.secondaryActorNames}} joined in, with no romantic undertones present.
@@ -159,7 +251,7 @@
             {% else %}
                 {{scene.mainActorNames}} initiated this encounter and {{scene.secondaryActorNames}} joined in.
             {% endif %}
-            {% if not (contains(actors, to_string(npc.UUID)) and scene.isSexual) %}
+            {% if not (contains(actors, to_string(npc.UUID)) and (scene.isSexual or isDance)) %}
             {{ sceneDescription }}
             {% endif %}
             {% if not loop.is_last %}

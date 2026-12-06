@@ -136,6 +136,81 @@ static void RegisterLatentFixed(RE::BSScript::IVirtualMachine* vm,
             threadID, intentEnum, std::move(mainActors), std::move(secondaryActors));
     }
 
+    // Papyrus native: Function SetContinuationOverrideWithType(int threadID, string newIntent, string newThreadType,
+    //                                                          Actor[] main, Actor[] secondary) global
+    void SetContinuationOverrideWithType(RE::StaticFunctionTag*,
+                                          int32_t threadID,
+                                          RE::BSFixedString newIntent,
+                                          RE::BSFixedString newThreadType,
+                                          std::vector<RE::Actor*> mainActors,
+                                          std::vector<RE::Actor*> secondaryActors) {
+        std::string intentLower = ToLower(newIntent.c_str());
+        std::string typeLower   = ToLower(newThreadType.c_str());
+        OStimNet::Intent intentEnum = OStimNet::IntentFromString(intentLower);
+        OStimNet::ThreadType typeEnum = OStimNet::ThreadTypeFromString(typeLower);
+        SKSE::log::info("PapyrusFunctions: SetContinuationOverrideWithType threadID={} intent={} type={} main={} secondary={}",
+            threadID, intentLower, typeLower,
+            static_cast<int>(mainActors.size()), static_cast<int>(secondaryActors.size()));
+        OStimNet::ThreadDataStore::GetSingleton().SetContinuationOverride(
+            threadID, intentEnum, std::move(mainActors), std::move(secondaryActors), typeEnum);
+    }
+
+    // Papyrus native: Function EscalateThreadToSexual(int threadID, string newIntent, Actor[] main, Actor[] secondary) global
+    void EscalateThreadToSexual(RE::StaticFunctionTag*,
+                                int32_t threadID,
+                                RE::BSFixedString newIntent,
+                                std::vector<RE::Actor*> mainActors,
+                                std::vector<RE::Actor*> secondaryActors) {
+        std::string intentLower = ToLower(newIntent.c_str());
+        OStimNet::Intent intentEnum = OStimNet::IntentFromString(intentLower);
+        if (auto* listener = OStimNet::OStimEventListener::GetInstance()) {
+            listener->EscalateActiveThreadToSexual(
+                threadID, intentEnum, std::move(mainActors), std::move(secondaryActors));
+        }
+    }
+
+    // Papyrus native: int Function ClaimThreadWithType(string intent, string threadType,
+    //                                                  Actor[] mainActors, Actor[] secondaryActors) global
+    int32_t ClaimThreadWithType(RE::StaticFunctionTag*,
+                                RE::BSFixedString intent,
+                                RE::BSFixedString threadType,
+                                std::vector<RE::Actor*> mainActors,
+                                std::vector<RE::Actor*> secondaryActors) {
+        std::string intentLower = ToLower(intent.c_str());
+        std::string typeLower   = ToLower(threadType.c_str());
+        OStimNet::Intent intentEnum = OStimNet::IntentFromString(intentLower);
+        OStimNet::ThreadType typeEnum = OStimNet::ThreadTypeFromString(typeLower);
+        if (typeEnum == OStimNet::ThreadType::Unset) {
+            typeEnum = OStimNet::ThreadType::Sexual;
+        }
+        int token = OStimNet::ThreadRegistry::GetSingleton().AllocateClaimToken(
+            intentEnum, typeEnum, std::move(mainActors), std::move(secondaryActors));
+        SKSE::log::info("PapyrusFunctions: ClaimThreadWithType intent={} type={} -> token={}",
+                        intentLower, typeLower, token);
+        return token;
+    }
+
+    // Papyrus native: string Function GetThreadType(int threadID) global
+    RE::BSFixedString GetThreadType(RE::StaticFunctionTag*, int32_t threadID) {
+        OStimNet::ThreadType tt = OStimNet::ThreadDataStore::GetSingleton().GetThreadType(threadID);
+        if (tt == OStimNet::ThreadType::Unset) return RE::BSFixedString("");
+        return RE::BSFixedString(OStimNet::ThreadTypeToString(tt));
+    }
+
+    // Papyrus native: bool Function HasDanceScenes() global
+    bool HasDanceScenes(RE::StaticFunctionTag*) {
+        if (ONavHasDanceScenes) {
+            return ONavHasDanceScenes();
+        }
+        if (ONavGetAllActions) {
+            const char* allActions = ONavGetAllActions("");
+            if (allActions && std::string_view(allActions).find("\"dancing\"") != std::string_view::npos) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // -------------------------------------------------------------------------
     // Two-call claim protocol (ClaimThread / ConfirmThread)
     // -------------------------------------------------------------------------
@@ -663,6 +738,11 @@ static void RegisterLatentFixed(RE::BSScript::IVirtualMachine* vm,
         vm->RegisterFunction("Log", "OStimNet", Log);
         vm->RegisterFunction("SetThreadContinuation", "OStimNet", SetThreadContinuation);
         vm->RegisterFunction("SetContinuationOverride", "OStimNet", SetContinuationOverride);
+        vm->RegisterFunction("SetContinuationOverrideWithType", "OStimNet", SetContinuationOverrideWithType);
+        vm->RegisterFunction("EscalateThreadToSexual", "OStimNet", EscalateThreadToSexual);
+        vm->RegisterFunction("ClaimThreadWithType", "OStimNet", ClaimThreadWithType);
+        vm->RegisterFunction("GetThreadType", "OStimNet", GetThreadType);
+        vm->RegisterFunction("HasDanceScenes", "OStimNet", HasDanceScenes);
         vm->RegisterFunction("OcumApplied", "OStimNet", OcumApplied);
         vm->RegisterFunction("OcumSquirt", "OStimNet", OcumSquirt);
         vm->RegisterFunction("GetSpectatorTarget", "OStimNet", GetSpectatorTarget);

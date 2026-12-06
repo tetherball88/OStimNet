@@ -25,6 +25,7 @@ Function Maintenance()
 
     RegisterForModEvent("ostimnet_start", "OStimNetStart")
     RegisterForModEvent("ostimnet_continue_thread", "OStimNetContinueThread")
+    RegisterForModEvent("ostimnet_escalated", "OStimNetEscalated")
     RegisterForModEvent("ostimnet_stop", "OStimNetStop")
     RegisterForModEvent("ostimnet_scene_change", "OStimNetSceneChange")
     RegisterForModEvent("ostimnet_climax", "OStimNetClimax")
@@ -99,6 +100,22 @@ EndEvent
 Event OStimNetContinueThread(string eventName, string strArg, float numArg, Form akSpeaker)
     TTON_Debug.debug("Received OStimNet continue thread event, thread id: " + numArg + ", data: " + strArg)
     TTON_Events.SendSkyrimNetEvent(strArg, akSpeaker)
+EndEvent
+
+Event OStimNetEscalated(string eventName, string strArg, float numArg, Form akSpeaker)
+    int ThreadID = numArg as int
+    TTON_Debug.debug("Received OStimNet escalated event, thread id: " + ThreadID + ", data: " + strArg)
+    TTON_Events.SendSkyrimNetEvent(strArg, akSpeaker)
+
+    bool isUndressing = OStimNet.IsThreadUndressing(ThreadID)
+    bool pendingUndress = StorageUtil.IntListRemove(none, "TTONUndressing_PendingStart", ThreadID) > 0
+    Actor[] actors = OThread.GetActors(ThreadID)
+    ObjectReference furn = OThread.GetFurniture(ThreadID)
+    if((isUndressing || pendingUndress) && actors.length == 2 && !furn)
+        StorageUtil.IntListAdd(none, "TTONUndressing_ActiveThreads", ThreadID)
+        StorageUtil.IntListRemove(none, "TTONUndressing_InterruptedThreads", ThreadID)
+        TTON_Undress.SmartUndress(ThreadID, actors)
+    endif
 EndEvent
 
 Event OStimNetStop(string eventName, string strArg, float numArg, Form akSpeaker)
@@ -185,6 +202,9 @@ EndEvent
 Event OnSexEvaluationFinished(string eventName, string strArg, float numArg, Form sender)
     TTON_Debug.debug("Received sex evaluation finished event with data: " + strArg)
     string evalId = OStimNet.JsonGetString(strArg, "evalId")
+    int escalateThreadID = StorageUtil.GetIntValue(none, "TTON_EscalateThread_" + evalId, -1)
+    StorageUtil.UnsetIntValue(none, "TTON_EscalateThread_" + evalId)
+    StorageUtil.UnsetStringValue(none, "TTON_EscalateFromType_" + evalId)
     int startGen = StorageUtil.GetIntValue(none, "TTON_EvalGen_" + evalId, -1)
     if (startGen != -1 && startGen != OStimNet.GetLocationGeneration())
         TTON_Debug.info("Player moved to another location before sex evaluation finished. Canceling scene.")
@@ -248,6 +268,11 @@ Event OnSexEvaluationFinished(string eventName, string strArg, float numArg, For
         endif
     endif
 
+    if(escalateThreadID != -1)
+        TTON_OStimIntegration.EscalateThreadToSex(escalateThreadID, main, secondary, intent, furn, reason, undressMode)
+        return
+    endif
+
     if(furn && furn != "floor")
         ObjectReference finalFurniture = TTON_OStimIntegration.FindSuitableFurniture(main[0], furn)
         if(finalFurniture)
@@ -286,6 +311,16 @@ Event OnNonSexEvaluationFinished(string eventName, string strArg, float numArg, 
     Actor initiator = OStimNet.JsonGetActor(strArg, "initiator")
     Actor[] main = OStimNet.JsonGetActorArray(strArg, "main")
     Actor[] secondary = OStimNet.JsonGetActorArray(strArg, "secondary")
+    if(activity == "dancing")
+        if(main.Length == 0 && secondary.Length == 0)
+            TTON_Debug.warn("Non-sex evaluation finished (dance): missing actors.")
+            FreeParticipantsOnCancelOrReject(strArg)
+            return
+        endif
+        TTON_OStimIntegration.StartOStimDancing(main, secondary, intent, initiator, reason)
+        return
+    endif
+
     if(main.Length == 0 || secondary.Length == 0)
         TTON_Debug.warn("Non-sex evaluation finished: missing main or secondary actors.")
         FreeParticipantsOnCancelOrReject(strArg)

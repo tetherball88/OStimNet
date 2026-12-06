@@ -1,6 +1,6 @@
 customCategory: TTON_CategoryStart
 name: StartIntimateScenes
-description: Intimate actions - start sex, start non-sexual care action(hugging, kissing — platonic, romantic, lustful, or transactional){% if is_join_ongoing_sex_available(npc.UUID) == "available" %}, join ongoing sex(there should be real sex scene not flirting or touching){% endif %}
+description: Intimate & expressive actions - start sex, start non-sexual care action(hugging, kissing — platonic, romantic, lustful, or transactional){% if is_start_dance_available(npc.UUID) == "available" %}, start dancing (solo or partner dance — platonic, romantic, lustful, or transactional){% endif %}{% if is_join_ongoing_sex_available(npc.UUID) == "available" %}, join ongoing sex(there should be real sex scene not flirting or touching){% endif %}
 enabled: true
 parameterMapping:
   - type: dynamic
@@ -13,3 +13,20 @@ eligibilityRules:
           - currentActor
         comparisonOperator: ==
         expectedValue: "available"
+      - decoratorName: is_start_care_scene_available
+        arguments:
+          - currentActor
+        comparisonOperator: ==
+        expectedValue: "available"
+      - decoratorName: is_start_dance_available
+        arguments:
+          - currentActor
+        comparisonOperator: ==
+        expectedValue: "available"
+      - decoratorName: is_join_ongoing_sex_available
+        arguments:
+          - currentActor
+        comparisonOperator: ==
+        expectedValue: "available"
+    logicalOperator: "OR"
+    required: true

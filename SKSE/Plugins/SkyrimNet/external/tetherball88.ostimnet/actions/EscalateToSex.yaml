@@ -1,0 +1,25 @@
+customCategory: TTON_CategoryManage
+name: EscalateToSex
+description: "{{render_template(\"ostimnet_actions/ostimnet_action_escalate_to_sex\")}}"
+questEditorId: TTON_MainController
+scriptName: TTON_Actions
+executionFunctionName: EscalateToSexExecute
+parameterMapping:
+  - type: speaker
+    name: akActor
+    description: Speaker Actor parameter (triggering entity)
+  - type: dynamic
+    name: intent
+    description: Desired sexual intent — romantic|lustful|transactional|dom|aggressive. Leave empty to let evaluation decide from context.
+    optional: true
+  - type: dynamic
+    name: reasoning
+    description: Short 1-2 sentence description of how the ongoing dance or affectionate moment is escalating into sex and what sexual act/position is being initiated.
+enabled: true
+eligibilityRules:
+  - conditions:
+      - decoratorName: is_escalate_to_sex_available
+        arguments:
+          - currentActor
+        comparisonOperator: ==
+        expectedValue: "available"

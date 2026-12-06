@@ -131,4 +131,31 @@
         {% endif %}
     {% endif %}
     **Never repeat a spoken phrase or internal thought that appeared in the last 3 responses** — if the words are already in recent history, find a different way in or stay silent.
+{% elif threadID != "-1" and ostimnet_actor_thread_type(npc.UUID) == "dance" and not npcData.isVirtual %}
+    {% set ostim_intent = ostimnet_actor_thread_intent(npc.UUID) %}
+    {% set currentSceneData = ostimnet_actor_scene(npc.UUID) %}
+    {% set currentScene = currentSceneData.scene %}
+    {% set mainActors = currentScene.mainActors %}
+    {% set sceneDescription = currentScene.description %}
+    {% set isMain = length(mainActors) > 0 and contains(mainActors, to_string(npc.UUID)) %}
+    {% set isSolo = length(currentScene.actors) == 1 %}
+    ## Ongoing Dance — Delivery Context
+
+    {{sceneDescription}}
+
+    {{ npcData.name }} is currently {% if isSolo %}dancing solo{% else %}dancing with partner(s){% endif %}. Speak naturally in full character voice — you can converse, banter, flirt, or engage with nearby listeners while moving to the rhythm. Do NOT use sexual moaning, gasping, or breathless sex vocalizations while dancing.
+    {% if ostim_intent == "platonic" %}
+    This is a friendly, lighthearted dance — camaraderie, tavern cheer, celebration, or plain fun with no romantic or sexual intent.
+    {% elif ostim_intent == "romantic" %}
+    This is a tender, romantic dance — warm closeness, lingering eye contact, and genuine affection.
+    {% elif ostim_intent == "lustful" %}
+    This is a sensual, provocative dance — playful teasing, deliberate allure, and charged physical tension (though still dancing, not sex).
+    {% elif ostim_intent == "transactional" %}
+        {% if isMain %}
+        {{ npcData.name }} is the patron paying for or requesting this dance performance.
+        {% else %}
+        {{ npcData.name }} is performing a hired dance for coin, tips, or favors — poised and attentive to the audience/patron.
+        {% endif %}
+    {% endif %}
+    **Never repeat a spoken phrase or internal thought that appeared in the last 3 responses** — keep the interaction fresh.
 {% endif %}

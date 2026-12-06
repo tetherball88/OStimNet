@@ -6,7 +6,7 @@
 [ state scene_setup ]
     {% if reasoning != "" %}Requested next animation / goal: {{ reasoning }}
     {% endif -%}
-    Mode: {% if mode == "care" %}non-sexual affectionate interaction{% elif mode == "afterglow" %}post-climax non-sexual afterglow (cuddling, hugging, gentle kissing, spooning, or resting together){% elif slowStart %}opening foreplay buildup (slow start — intimate foreplay only, without vaginal or anal intercourse){% else %}intimate / sexual encounter{% endif %}{% if intent != "" %} (`{{ intent }}` tone){% endif %}
+    Mode: {% if mode == "care" %}non-sexual affectionate interaction{% elif mode == "dance" %}dance animation (solo or partner dancing){% elif mode == "afterglow" %}post-climax non-sexual afterglow (cuddling, hugging, gentle kissing, spooning, or resting together){% elif slowStart %}opening foreplay buildup (slow start — intimate foreplay only, without vaginal or anal intercourse){% else %}intimate / sexual encounter{% endif %}{% if intent != "" %} (`{{ intent }}` tone){% endif %}
     Surface: {{ furniture }}
     {% if activity != "" %}Activity: {{ activity }}
     {% endif -%}
@@ -73,7 +73,9 @@
 [ end state ]
 
 [ question scene choice ]
-    {% if currentSceneDescription != "" -%}
+    {% if mode == "dance" -%}
+    Select the single dance animation candidate that best matches the style, energy, partner closeness, and tone (`{{ intent }}`) for {{ actorNames }} based on `Requested next animation / goal`, `recent_dialogue`, and `scene_setup`{% if currentSceneDescription != "" %} (choosing a fresh dance move replacing `Previous animation`){% endif %}.
+    {% elif currentSceneDescription != "" -%}
     Select the NEW animation candidate that {{ actorNames }} are TRANSITIONING INTO NEXT (replacing `Previous animation`), driven by `Requested next animation / goal` and the latest lines and thoughts in `recent_dialogue`.
     - Apply ONLY the changes requested in `Requested next animation / goal` and the latest dialogue: when they ask to change facing, posture, or sexual act, reject candidates that keep the old one; when they do NOT ask to change facing or sexual act, preserve the current facing direction and sexual act instead of flipping orientation or adding unmentioned sexual acts just to differ from `Previous animation`.
     - Prioritize exact facing direction, body posture, sexual act, and who performs each action on whom over incidental details.

@@ -233,11 +233,287 @@ int Function StartOStimCaring(Actor initiator, Actor participant, string actions
     OThreadBuilder.NoPlayerControl(builderID)
 
     OThreadBuilder.SetStartingAnimation(builderID, newScene)
-    int claimToken = OStimNet.ClaimThread(intent, false, careMain, careSecondary)
+    int claimToken = OStimNet.ClaimThreadWithType(intent, "care", careMain, careSecondary)
     int newThreadID = OThreadBuilder.Start(builderID)
     OStimNet.ConfirmThread(claimToken, newThreadID)
     TTON_Utils.SetActorsPending(actors, false)
 
+    return newThreadID
+EndFunction
+
+; Starts a new OStim dancing thread (1-2 actors: solo or partner) using RAG scene search in "dance" mode.
+; @returns Thread ID of the new scene, or -1 if failed
+int Function StartOStimDancing(Actor[] mainActors, Actor[] secondaryActors = none, string intent = "platonic", Actor initiator = none, string reasoning = "") global
+    Actor[] actors = PapyrusUtil.MergeActorArray(mainActors, secondaryActors, true)
+    if(!actors || actors.Length == 0)
+        TTON_Debug.warn("StartOStimDancing: no valid actors provided. Aborting.")
+        return -1
+    endif
+    if(actors.Length > 2)
+        TTON_Debug.warn("StartOStimDancing: dances are limited to 1-2 actors (got " + actors.Length + "). Aborting.")
+        TTON_Utils.SetActorsPending(actors, false)
+        return -1
+    endif
+
+    Cell firstActorCell = actors[0].GetParentCell()
+    bool someActorsBusy = false
+    int i = 0
+    while(i < actors.Length)
+        Actor current = actors[i]
+        if(TTON_Utils.IsActorBusyWithScenes(current, false))
+            someActorsBusy = true
+        endif
+        if(i != 0 && current.GetParentCell() != firstActorCell)
+            TTON_Debug.warn("StartOStimDancing: actors are not in the same location. Aborting.")
+            TTON_Utils.SetActorsPending(actors, false)
+            return -1
+        endif
+        i += 1
+    endwhile
+    if(someActorsBusy)
+        TTON_Debug.warn("StartOStimDancing: one or more actors are already busy in another thread.")
+        TTON_Utils.SetActorsPending(actors, false)
+        return -1
+    endif
+
+    actors = OActorUtil.Sort(actors, OActorUtil.EmptyArray())
+    if(intent == "")
+        intent = "platonic"
+    endif
+
+    Actor leadActor = initiator
+    if(!leadActor && mainActors && mainActors.Length > 0)
+        leadActor = mainActors[0]
+    endif
+    if(!leadActor)
+        leadActor = actors[0]
+    endif
+
+    TTON_Debug.info("StartOStimDancing: Starting dance scene with actors: " + actors + ", intent: " + intent)
+    int ragStartGen = OStimNet.GetLocationGeneration()
+    string danceParams = BuildRagParamsJson("dance", "", false, "dancing", intent, true, true, false, -1)
+    string newScene = OStimNet.SearchSceneRAG(actors, mainActors, leadActor, danceParams, reasoning)
+    if(ragStartGen != OStimNet.GetLocationGeneration())
+        TTON_Debug.info("StartOStimDancing: Player moved to another location during dance search. Canceling.")
+        TTON_Utils.SetActorsPending(actors, false)
+        return -1
+    endif
+    if(newScene == "")
+        TTON_Debug.err("StartOStimDancing: No compatible dance animation found for actors: " + actors + " (intent=" + intent + "). Aborting.")
+        Debug.Notification("OStimNet: No compatible dance animations found for these participants.")
+        TTON_Utils.SetActorsPending(actors, false)
+        return -1
+    endif
+
+    int builderID = OThreadBuilder.create(actors)
+    OThreadBuilder.NoFurniture(builderID)
+    OThreadBuilder.NoAutoMode(builderID)
+    if(SkyrimNetApi.GetConfigBool("Plugin_OStimNet", "tton.dance.noUndressing", true))
+        OThreadBuilder.NoUndressing(builderID)
+    endif
+    bool hasPlayer = (PapyrusUtil.CountActor(actors, TTON_JData.GetPlayer()) > 0)
+    int danceDur = 0
+    if(hasPlayer)
+        danceDur = SkyrimNetApi.GetConfigInt("Plugin_OStimNet", "tton.settings.danceDuration", 0)
+    else
+        danceDur = SkyrimNetApi.GetConfigInt("Plugin_OStimNet", "tton.dance.npcDurationSeconds", 120)
+        if(danceDur < 15)
+            danceDur = 15
+        elseif(danceDur > 600)
+            danceDur = 600
+        endif
+    endif
+    if(danceDur > 0)
+        OThreadBuilder.SetDuration(builderID, danceDur as float)
+    endif
+
+    OThreadBuilder.SetStartingAnimation(builderID, newScene)
+    int claimToken = OStimNet.ClaimThreadWithType(intent, "dance", mainActors, secondaryActors)
+    int newThreadID = OThreadBuilder.Start(builderID)
+    OStimNet.ConfirmThread(claimToken, newThreadID)
+    TTON_Utils.SetActorsPending(actors, false)
+
+    return newThreadID
+EndFunction
+
+; Escalates an active Care or Dance thread into a Sexual encounter.
+; - Dance threads with unchanged actors and no furniture move escalate seamlessly in-place.
+; - Care threads (which have fixed OStim stopTimer / NoPlayerControl) or furniture moves
+;   pre-resolve the sexual scene and restart cleanly via continuation override so the
+;   encounter timeline and spectators are preserved without a premature stop event.
+int Function EscalateThreadToSex(int oldThreadID, Actor[] main, Actor[] secondary, string intent, string furn = "", string reason = "", string undressMode = "") global
+    Actor player = TTON_JData.GetPlayer()
+    Actor[] actors = PapyrusUtil.MergeActorArray(main, secondary, true)
+    if(!actors || actors.Length == 0)
+        TTON_Debug.warn("EscalateThreadToSex: no valid actors provided.")
+        return -1
+    endif
+
+    ; If the original Care/Dance thread ended while LLM evaluation ran, start a fresh sexual scene seamlessly.
+    if(oldThreadID == -1 || !OThread.IsRunning(oldThreadID))
+        TTON_Debug.info("EscalateThreadToSex: previous thread " + oldThreadID + " already ended; starting sexual scene directly.")
+        if(furn != "" && furn != "floor")
+            ObjectReference lateFurn = FindSuitableFurniture(main[0], furn)
+            if(lateFurn)
+                TTON_Utils.MakeParticipantsWalkToFurniture(actors, lateFurn)
+            endif
+        endif
+        return StartOstimSex(main, secondary, intent, none, reason, undressMode)
+    endif
+
+    string oldType = OStimNet.GetThreadType(oldThreadID)
+    if(oldType == "sexual")
+        TTON_Debug.info("EscalateThreadToSex: thread " + oldThreadID + " is already sexual; shifting intent instead.")
+        TTON_Utils.SetActorsPending(actors, false)
+        OStimChangeIntent(actors[0], intent, main, reason)
+        return oldThreadID
+    endif
+
+    Actor[] currentActors = OThread.GetActors(oldThreadID)
+    bool sameActors = (currentActors.Length == actors.Length)
+    if(sameActors)
+        int idx = 0
+        while(idx < actors.Length)
+            if(PapyrusUtil.CountActor(currentActors, actors[idx]) == 0)
+                sameActors = false
+            endif
+            idx += 1
+        endwhile
+    endif
+
+    string curFurnType = OThread.GetFurnitureType(oldThreadID)
+    if(curFurnType == "none" || curFurnType == "floor")
+        curFurnType = ""
+    endif
+    bool wantsFurnitureRelocation = (furn != "" && furn != "floor" && furn != curFurnType)
+
+    bool hasPlayer = (PapyrusUtil.CountActor(actors, player) > 0)
+    bool undressEnabled = SkyrimNetApi.GetConfigBool("Plugin_OStimNet", "tton.undress.enableUndressingNpc", true)
+    if(hasPlayer)
+        undressEnabled = SkyrimNetApi.GetConfigBool("Plugin_OStimNet", "tton.undress.enableUndressingPlayer", true)
+    endif
+
+    Actor[] sortedActors = OActorUtil.Sort(actors, OActorUtil.EmptyArray())
+    bool canUseDefaultUndress = undressEnabled && undressMode == "true" && sortedActors.Length == 2 && sortedActors[0].GetActorBase().GetSex() == 0 && sortedActors[1].GetActorBase().GetSex() == 1 && OStimNavigator.IsSceneLoaded("OStim2PStandingApartMF")
+    Actor leadActor = none
+    if(main && main.Length > 0)
+        leadActor = main[0]
+    else
+        leadActor = sortedActors[0]
+    endif
+
+    ; Path A: In-place escalation for Dance threads ONLY when actors and furniture stay the same
+    ; AND the dance thread has neither NoUndressing nor a stopTimer baked into OStim.
+    ; Otherwise fall through to Path C (fast continuation restart) so the escalated Sexual thread
+    ; starts fresh without NO_UNDRESSING or any leftover dance timer (player: no timer; NPC-NPC: default OStim sex settings).
+    bool danceBlocksUndress = SkyrimNetApi.GetConfigBool("Plugin_OStimNet", "tton.dance.noUndressing", true)
+    bool danceHasTimer = (!hasPlayer) || (SkyrimNetApi.GetConfigInt("Plugin_OStimNet", "tton.settings.danceDuration", 0) > 0)
+    if(oldType == "dance" && !danceBlocksUndress && !danceHasTimer && sameActors && !wantsFurnitureRelocation)
+        TTON_Debug.info("EscalateThreadToSex: escalating Dance thread " + oldThreadID + " in-place to Sexual (intent=" + intent + ")")
+        int ragStartGen = OStimNet.GetLocationGeneration()
+        string nextScene = ""
+        bool doSmartUndress = (curFurnType == "" && canUseDefaultUndress)
+        if(!doSmartUndress)
+            string sexParams = BuildRagParamsJson("sex", curFurnType, curFurnType != "", "", intent, true, true, false, oldThreadID)
+            nextScene = OStimNet.SearchSceneRAG(currentActors, main, leadActor, sexParams, reason)
+        endif
+        if(ragStartGen != OStimNet.GetLocationGeneration())
+            TTON_Utils.SetActorsPending(actors, false)
+            return -1
+        endif
+        if(!OThread.IsRunning(oldThreadID))
+            return StartOstimSex(main, secondary, intent, none, reason, undressMode)
+        endif
+        if(!doSmartUndress && nextScene == "")
+            TTON_Debug.warn("EscalateThreadToSex: no compatible sexual scene found for in-place escalation on thread " + oldThreadID)
+            Debug.Notification("OStimNet: No compatible sexual animations found to escalate this scene.")
+            TTON_Utils.SetActorsPending(actors, false)
+            return -1
+        endif
+
+        OStimNet.EscalateThreadToSexual(oldThreadID, intent, main, secondary)
+        TTON_Utils.SetActorsPending(actors, false)
+
+        if(doSmartUndress)
+            StorageUtil.IntListAdd(none, "TTONUndressing_ActiveThreads", oldThreadID)
+            StorageUtil.IntListRemove(none, "TTONUndressing_InterruptedThreads", oldThreadID)
+            OThread.WarpTo(oldThreadID, "OStim2PStandingApartMF", 5)
+            TTON_Undress.SmartUndress(oldThreadID, currentActors)
+        else
+            OThread.WarpTo(oldThreadID, nextScene, 5)
+        endif
+        return oldThreadID
+    endif
+
+    ; Path B: Furniture relocation requested — find furniture first; if found, stop old thread, walk, and start sex.
+    if(wantsFurnitureRelocation)
+        ObjectReference targetFurn = FindSuitableFurniture(main[0], furn)
+        if(targetFurn)
+            TTON_Debug.info("EscalateThreadToSex: relocating thread " + oldThreadID + " to furniture " + targetFurn + " for sexual escalation.")
+            if(OThread.IsRunning(oldThreadID))
+                OThread.Stop(oldThreadID)
+                int w = 0
+                while(OThread.IsRunning(oldThreadID) && w < 20)
+                    Utility.Wait(0.1)
+                    w += 1
+                endwhile
+                Utility.Wait(0.2)
+            endif
+            TTON_Utils.MakeParticipantsWalkToFurniture(actors, targetFurn)
+            return StartOstimSex(main, secondary, intent, none, reason, undressMode)
+        endif
+        ; No matching furniture nearby — fall through to on-the-spot floor continuation below.
+    endif
+
+    ; Path C: On-the-spot continuation restart (Care -> Sexual, or Dance with adjusted actors).
+    ; Resolve the sexual scene BEFORE stopping the old thread so stop->start completes in < 1s
+    ; inside OStimNet's 5s continuation grace window, preserving timeline & spectators cleanly.
+    int ragGen = OStimNet.GetLocationGeneration()
+    string newScene = ""
+    if(canUseDefaultUndress)
+        newScene = "OStim2PStandingApartMF"
+    else
+        string floorParams = BuildRagParamsJson("sex", "", false, "", intent, true, true, false, -1)
+        newScene = OStimNet.SearchSceneRAG(sortedActors, main, leadActor, floorParams, reason)
+    endif
+    if(ragGen != OStimNet.GetLocationGeneration())
+        TTON_Utils.SetActorsPending(actors, false)
+        return -1
+    endif
+    if(newScene == "")
+        TTON_Debug.err("EscalateThreadToSex: no compatible sexual scene found for escalation restart.")
+        Debug.Notification("OStimNet: No compatible sexual animations found to escalate this scene.")
+        TTON_Utils.SetActorsPending(actors, false)
+        return -1
+    endif
+
+    if(OThread.IsRunning(oldThreadID))
+        OStimNet.SetContinuationOverrideWithType(oldThreadID, intent, "sexual", main, secondary)
+        OStimNet.SetThreadContinuation(oldThreadID, true)
+        OThread.Stop(oldThreadID)
+        int waitSteps = 0
+        while(OThread.IsRunning(oldThreadID) && waitSteps < 20)
+            Utility.Wait(0.1)
+            waitSteps += 1
+        endwhile
+        Utility.Wait(0.2)
+    endif
+
+    int builderID = OThreadBuilder.create(sortedActors)
+    OThreadBuilder.NoFurniture(builderID)
+    OThreadBuilder.SetStartingAnimation(builderID, newScene)
+    bool isLlmSceneAdvance = SkyrimNetApi.GetConfigBool("Plugin_OStimNet", "tton.gameMaster.scheduledEvalNpcThreads", true)
+    if(!hasPlayer && isLlmSceneAdvance)
+        OThreadBuilder.NoAutoMode(builderID)
+    endif
+    int claimToken = OStimNet.ClaimThreadWithType(intent, "sexual", main, secondary)
+    int newThreadID = OThreadBuilder.Start(builderID)
+    if(newScene == "OStim2PStandingApartMF" && newThreadID != -1)
+        StorageUtil.IntListAdd(none, "TTONUndressing_PendingStart", newThreadID)
+    endif
+    OStimNet.ConfirmThread(claimToken, newThreadID)
+    TTON_Utils.SetActorsPending(actors, false)
+    TTON_Utils.FreeParticipants(actors)
     return newThreadID
 EndFunction
 
@@ -286,7 +562,14 @@ Function OStimChangeScene(Actor akActor, string intent, Actor requestor = none, 
     if(!effectiveRequestor)
         effectiveRequestor = akActor
     endif
-    string changeParams = BuildRagParamsJson("sex", furn, forceFurn, "", intent, true, false, false, ThreadID)
+    string threadType = OStimNet.GetThreadType(ThreadID)
+    string ragMode = "sex"
+    string ragActivity = ""
+    if(threadType == "dance")
+        ragMode = "dance"
+        ragActivity = "dancing"
+    endif
+    string changeParams = BuildRagParamsJson(ragMode, furn, forceFurn, ragActivity, intent, true, false, false, ThreadID)
     string sceneId = OStimNet.SearchSceneRAG(actors, mainActors, effectiveRequestor, changeParams, reasoning)
     if(!OThread.IsRunning(ThreadID))
         return
@@ -344,7 +627,14 @@ function AddActorsToActiveThread(int ThreadID, actor[] newActors, string newInte
     if(!effectiveRequestor && filteredActors.Length > 0)
         effectiveRequestor = filteredActors[0]
     endif
-    string joinParams = BuildRagParamsJson("sex", migFurn, false, "", newIntent, false, false, true, ThreadID)
+    string threadType = OStimNet.GetThreadType(ThreadID)
+    string ragMode = "sex"
+    string ragActivity = ""
+    if(threadType == "dance")
+        ragMode = "dance"
+        ragActivity = "dancing"
+    endif
+    string joinParams = BuildRagParamsJson(ragMode, migFurn, false, ragActivity, newIntent, false, false, true, ThreadID)
     string startingScene = OStimNet.SearchSceneRAG(combinedActors, main, effectiveRequestor, joinParams, reasoning)
     TTON_Utils.SetActorsPending(newActors, false)
     if(!OThread.IsRunning(ThreadID))
@@ -352,7 +642,7 @@ function AddActorsToActiveThread(int ThreadID, actor[] newActors, string newInte
         return
     endif
 
-    OStimNet.SetContinuationOverride(ThreadID, newIntent, main, secondary)
+    OStimNet.SetContinuationOverrideWithType(ThreadID, newIntent, threadType, main, secondary)
     OStimNet.SetThreadContinuation(ThreadID, true)
     int newThreadID = -1
     if(startingScene != "")

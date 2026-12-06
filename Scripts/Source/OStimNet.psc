@@ -32,6 +32,12 @@ Function Log(string msg, int level = 2) global native
 ; Returns "" if no intent has been set for that thread.
 string Function GetThreadIntent(int ThreadID) global native
 
+; Returns the thread type stored for the thread ("sexual", "care", "dance"), or "" if unset.
+string Function GetThreadType(int ThreadID) global native
+
+; Returns true if at least one dance scene is installed/loaded in OStimNavigator.
+bool Function HasDanceScenes() global native
+
 ; Sets the pullout decision ("request_pullout", "allow_finish_inside", "doesnt_care") for the actor's thread
 Function SetPulloutDecision(Actor akActor, string decision) global native
 
@@ -64,6 +70,9 @@ Function ShowThreadRolesModal(int ThreadID, string newIntent = "") global native
 ; Returns the claim token (> 0) to pass to ConfirmThread.
 int Function ClaimThread(string intent, bool isSexual, Actor[] mainActors, Actor[] secondaryActors) global native
 
+; Allocates a claim token with an explicit threadType ("sexual", "care", or "dance").
+int Function ClaimThreadWithType(string intent, string threadType, Actor[] mainActors, Actor[] secondaryActors) global native
+
 ; Call AFTER OThreadBuilder.Start() returns the real threadID.
 ; Binds the claim token to the thread. If HandleStart already fired, the thread
 ; is activated immediately; otherwise the claim is consumed when HandleStart fires.
@@ -79,6 +88,12 @@ Function SetThreadContinuation(int ThreadID, bool isContinuation) global native
 ; instead of copying the stale sceneDescription and currentPosition from the old thread.
 ; The swap path (no call to this function) is unaffected.
 Function SetContinuationOverride(int ThreadID, string newIntent, Actor[] main, Actor[] secondary) global native
+
+; Same as SetContinuationOverride, plus optionally upgrades threadType (e.g. "sexual" when escalating Care/Dance -> Sexual).
+Function SetContinuationOverrideWithType(int ThreadID, string newIntent, string newThreadType, Actor[] main, Actor[] secondary) global native
+
+; Promotes an active Care or Dance thread to Sexual in-place (without stopping/restarting OStim).
+Function EscalateThreadToSexual(int ThreadID, string newIntent, Actor[] main, Actor[] secondary) global native
 
 ; Called from the Papyrus listener for ocum_applied_cum / ocum_applied_cum_npc_scene.
 ; Appends cum-applied data to the thread's pending climax batch and resets the debounce timer.

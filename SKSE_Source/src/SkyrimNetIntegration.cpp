@@ -97,8 +97,27 @@ uint64_t ActorRefIDToUUID(RE::FormID refFormID) {
 
 
 
-std::string ComputeThreadPaceTier(int threadID, bool isSexual) {
-    if (!isSexual || !g_ostimThreadInterface) return "";
+bool HasInstalledDanceScenes() {
+    if (ONavHasMatchingDanceScenes) {
+        const auto& cfg = OStimNet::Config::GetSingleton();
+        return ONavHasMatchingDanceScenes(
+            cfg.DanceRequiredTags().c_str(),
+            cfg.DanceExcludedTags().c_str());
+    }
+    if (ONavHasDanceScenes) {
+        return ONavHasDanceScenes();
+    }
+    if (ONavGetAllActions) {
+        const char* allActions = ONavGetAllActions("");
+        if (allActions && std::string_view(allActions).find("\"dancing\"") != std::string_view::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::string ComputeThreadPaceTier(int threadID, ThreadType threadType) {
+    if (threadType != ThreadType::Sexual || !g_ostimThreadInterface) return "";
     uint32_t uid = static_cast<uint32_t>(threadID);
     if (!g_ostimThreadInterface->IsThreadValid(uid) || g_ostimThreadInterface->IsTransition(uid)) return "";
     if (OStimNet::ThreadDataStore::GetSingleton().IsUndressing(threadID)) {
@@ -308,10 +327,12 @@ nlohmann::json BuildSceneJson(const OStimNet::ThreadDataStore::ActiveSceneInfo& 
     s["threadID"]    = scene.threadID;
     s["description"] = OStimNet::GetSceneDescription(static_cast<uint32_t>(scene.threadID));
     s["intent"]      = OStimNet::IntentToString(OStimNet::ThreadDataStore::GetSingleton().GetIntent(scene.threadID));
-    auto sexual      = OStimNet::ThreadDataStore::GetSingleton().GetSexual(scene.threadID);
-    bool isSexualVal = sexual.value_or(false);
+    auto& store      = OStimNet::ThreadDataStore::GetSingleton();
+    const ThreadType tt = store.GetThreadType(scene.threadID);
+    bool isSexualVal = (tt == ThreadType::Sexual);
     s["isSexual"]    = isSexualVal;
-    s["paceTier"]    = ComputeThreadPaceTier(scene.threadID, isSexualVal);
+    s["threadType"]  = ThreadTypeToString(tt);
+    s["paceTier"]    = ComputeThreadPaceTier(scene.threadID, tt);
     s["activeBodyParts"] = (isSexualVal && OStimNet::Config::GetSingleton().EnableBodyPartSizeCues())
         ? ComputeActiveBodyParts(scene.threadID)
         : nlohmann::json::array();
@@ -336,7 +357,6 @@ nlohmann::json BuildSceneJson(const OStimNet::ThreadDataStore::ActiveSceneInfo& 
     auto mainActors = nlohmann::json::array();
     std::vector<std::string> mainActorNames;
     if (PublicFormIDToUUID) {
-        auto& store = OStimNet::ThreadDataStore::GetSingleton();
         const auto assignedMain = store.GetMainActors(scene.threadID);
         // Fall back to all actors when roles haven't been assigned yet
         // (e.g. LLM evaluation still in flight, or non-OStimNet thread).
@@ -493,6 +513,68 @@ void Register() {
             SKSE::log::debug("ostimnet_actor_is_sexual: actor '{}' (0x{:08X}) threadID={} isSexual={}",
                 actor->GetName() ? actor->GetName() : "(unnamed)", actor->GetFormID(), threadID, result);
             return result ? "true" : "false";
+        });
+
+    RegisterDecorator(
+        "ostimnet_actor_thread_type",
+        "Returns the thread type of the OStim scene that this actor is currently participating in "
+        "('sexual', 'care', 'dance'), or an empty string if the actor is not in any active OStim scene.",
+        [](RE::Actor* actor) -> std::string {
+            if (!actor) return "";
+            int threadID = OStimNet::ThreadDataStore::GetSingleton().GetActorThreadID(actor->GetFormID());
+            if (threadID == -1) return "";
+            const ThreadType tt = OStimNet::ThreadDataStore::GetSingleton().GetThreadType(threadID);
+            return (tt == ThreadType::Unset) ? "" : ThreadTypeToString(tt);
+        });
+
+    RegisterDecorator(
+        "is_start_dance_available",
+        "Returns 'available' if the actor can start a dancing scene (not busy, not child, not in combat, "
+        "at least one dance animation is installed, and StartDance is not on cooldown). Returns 'unavailable' otherwise.",
+        [](RE::Actor* actor) -> std::string {
+            if (!actor) return "unavailable";
+            if (ActorUtils::IsBlockedForNewEncounter(actor, "is_start_dance_available")) return "unavailable";
+            auto* global = RE::TESForm::LookupByEditorID<RE::TESGlobal>("skyrimnet_sexlab_ostim_player");
+            if (global && static_cast<int>(global->value) != 1) return "unavailable";
+            if (actor->IsChild() || actor->IsInCombat()) return "unavailable";
+            if (!HasInstalledDanceScenes()) return "unavailable";
+            return OStimNet::ConfirmationModal::GetSingleton().IsOnCooldown("StartDance", actor)
+                ? "unavailable" : "available";
+        });
+
+    RegisterDecorator(
+        "is_change_dance_available",
+        "Returns 'available' if this actor is currently in a Dance OStim scene (not undressing), and ChangeDance is not on cooldown. Returns 'unavailable' otherwise.",
+        [](RE::Actor* actor) -> std::string {
+            if (!actor) return "unavailable";
+            if (IsNotInOngoingEncounter(actor, "is_change_dance_available")) return "unavailable";
+            auto& store = OStimNet::ThreadDataStore::GetSingleton();
+            int threadID = store.GetActorThreadID(actor->GetFormID());
+            if (threadID == -1) return "unavailable";
+            if (store.GetThreadType(threadID) != ThreadType::Dance) return "unavailable";
+            if (store.IsUndressing(threadID)) return "unavailable";
+            return OStimNet::ConfirmationModal::GetSingleton().IsOnCooldown("ChangeDance", actor)
+                ? "unavailable" : "available";
+        });
+
+    RegisterDecorator(
+        "is_escalate_to_sex_available",
+        "Returns 'available' if this actor is currently in a non-sexual Care or Dance OStim scene and can "
+        "escalate it into a sexual encounter. Returns 'unavailable' otherwise.",
+        [](RE::Actor* actor) -> std::string {
+            if (!actor) return "unavailable";
+            if (IsNotInOngoingEncounter(actor, "is_escalate_to_sex_available")) return "unavailable";
+            auto* global = RE::TESForm::LookupByEditorID<RE::TESGlobal>("skyrimnet_sexlab_ostim_player");
+            if (global && static_cast<int>(global->value) != 1) return "unavailable";
+            if (actor->IsChild() || actor->IsInCombat()) return "unavailable";
+            auto& store = OStimNet::ThreadDataStore::GetSingleton();
+            int threadID = store.GetActorThreadID(actor->GetFormID());
+            if (threadID == -1) return "unavailable";
+            const ThreadType tt = store.GetThreadType(threadID);
+            if (tt != ThreadType::Care && tt != ThreadType::Dance) return "unavailable";
+            if (store.IsUndressing(threadID)) return "unavailable";
+            return OStimNet::ConfirmationModal::GetSingleton().IsOnCooldown("EscalateToSex", actor)
+                ? "unavailable" : "available";
         });
 
     RegisterDecorator(
@@ -686,9 +768,18 @@ void Register() {
                 return "unavailable";
             }
 
-            // Active thread check.
-            if (OStimNet::ThreadDataStore::GetSingleton().GetActiveScenes().empty()) {
-                SKSE::log::trace("is_spectate_sex_available: actor '{}' (0x{:08X}) -> unavailable (no active scenes)",
+            // Active thread check — only Sexual and Dance threads can be spectated (not brief Care hugs).
+            auto& store = OStimNet::ThreadDataStore::GetSingleton();
+            bool hasSpectatable = false;
+            for (const auto& sc : store.GetActiveScenes()) {
+                const ThreadType tt = store.GetThreadType(sc.threadID);
+                if (tt == ThreadType::Sexual || tt == ThreadType::Dance) {
+                    hasSpectatable = true;
+                    break;
+                }
+            }
+            if (!hasSpectatable) {
+                SKSE::log::trace("is_spectate_sex_available: actor '{}' (0x{:08X}) -> unavailable (no active sexual/dance scenes)",
                     actorName ? actorName : "(unnamed)", actor->GetFormID());
                 return "unavailable";
             }
@@ -730,6 +821,12 @@ void Register() {
                 return "unavailable";
             }
 
+            // Audience watching a Dance thread shouldn't flee in shock like a public sex spectator.
+            int specThreadID = OStimNet::ThreadDataStore::GetSingleton().GetSpectatorThreadID(actor->GetFormID());
+            if (specThreadID != -1 && OStimNet::ThreadDataStore::GetSingleton().IsDance(specThreadID)) {
+                return "unavailable";
+            }
+
             return "available";
         });
     RegisterDecorator(
@@ -749,8 +846,16 @@ void Register() {
             if (actor->IsChild()) return "unavailable";
             // Combat check.
             if (actor->IsInCombat()) return "unavailable";
-            // Active thread check.
-            if (OStimNet::ThreadDataStore::GetSingleton().GetActiveScenes().empty()) return "unavailable";
+            // Active thread check — allow joining Sexual threads with < 5 participants.
+            auto& store = OStimNet::ThreadDataStore::GetSingleton();
+            bool hasJoinable = false;
+            for (const auto& sc : store.GetActiveScenes()) {
+                if (store.GetThreadType(sc.threadID) == ThreadType::Sexual && sc.actorFormIDs.size() < 5) {
+                    hasJoinable = true;
+                    break;
+                }
+            }
+            if (!hasJoinable) return "unavailable";
             // Cooldown check.
             return OStimNet::ConfirmationModal::GetSingleton().IsOnCooldown("JoinOngoingSex", actor)
                 ? "unavailable" : "available";
@@ -789,10 +894,11 @@ void Register() {
         [](RE::Actor* actor) -> std::string {
             if (!actor) return "unavailable";
             if (IsNotInOngoingEncounter(actor, "is_rag_sex_scene_change_available")) return "unavailable";
-            int threadID = OStimNet::ThreadDataStore::GetSingleton().GetActorThreadID(actor->GetFormID());
+            auto& store = OStimNet::ThreadDataStore::GetSingleton();
+            int threadID = store.GetActorThreadID(actor->GetFormID());
             if (threadID == -1) return "unavailable";
-            if (!OStimNet::ThreadDataStore::GetSingleton().GetSexual(threadID).value_or(false)) return "unavailable";
-            if (OStimNet::ThreadDataStore::GetSingleton().IsUndressing(threadID)) return "unavailable";
+            if (store.GetThreadType(threadID) != ThreadType::Sexual) return "unavailable";
+            if (store.IsUndressing(threadID)) return "unavailable";
             return OStimNet::ConfirmationModal::GetSingleton().IsOnCooldown("ChangeSexScenePosition", actor)
                 ? "unavailable" : "available";
         });
@@ -804,10 +910,10 @@ void Register() {
         [](RE::Actor* actor) -> std::string {
             if (!actor) return "unavailable";
             if (IsNotInOngoingEncounter(actor, "is_sex_scene_intent_change_available")) return "unavailable";
-            int threadID = OStimNet::ThreadDataStore::GetSingleton().GetActorThreadID(actor->GetFormID());
+            auto& store = OStimNet::ThreadDataStore::GetSingleton();
+            int threadID = store.GetActorThreadID(actor->GetFormID());
             if (threadID == -1) return "unavailable";
-            auto sexual = OStimNet::ThreadDataStore::GetSingleton().GetSexual(threadID);
-            if (!sexual.value_or(false)) return "unavailable";
+            if (store.GetThreadType(threadID) != ThreadType::Sexual) return "unavailable";
             return OStimNet::ConfirmationModal::GetSingleton().IsOnCooldown("ChangeSexSceneIntent", actor)
                 ? "unavailable" : "available";
         });
@@ -828,10 +934,10 @@ void Register() {
         [](RE::Actor* actor) -> std::string {
             if (!actor) return "unavailable";
             if (IsNotInOngoingEncounter(actor, "is_sex_scene_pace_change_available")) return "unavailable";
-            int threadID = OStimNet::ThreadDataStore::GetSingleton().GetActorThreadID(actor->GetFormID());
+            auto& store = OStimNet::ThreadDataStore::GetSingleton();
+            int threadID = store.GetActorThreadID(actor->GetFormID());
             if (threadID == -1) return "unavailable";
-            auto sexual = OStimNet::ThreadDataStore::GetSingleton().GetSexual(threadID);
-            if (!sexual.value_or(false)) return "unavailable";
+            if (store.GetThreadType(threadID) != ThreadType::Sexual) return "unavailable";
             if (!g_ostimThreadInterface) return "unavailable";
             int32_t maxSpeed = g_ostimThreadInterface->GetMaxSpeed(static_cast<uint32_t>(threadID));
             if (maxSpeed <= 0) return "unavailable";
@@ -841,17 +947,17 @@ void Register() {
 
     RegisterDecorator(
         "ostimnet_sex_pace_direction",
-        "Returns the available pace-change direction(s) for the OStim scene this actor is currently in. "
+        "Returns the available pace-change direction(s) for the sexual OStim scene this actor is currently in. "
         "'increase' when at minimum speed (can only go faster), "
         "'decrease' when at maximum speed (can only go slower), "
         "'both' when somewhere in between. "
         "Returns an empty string if the actor is not in a sexual scene or the scene has only one speed.",
         [](RE::Actor* actor) -> std::string {
             if (!actor) return "";
-            int threadID = OStimNet::ThreadDataStore::GetSingleton().GetActorThreadID(actor->GetFormID());
+            auto& store = OStimNet::ThreadDataStore::GetSingleton();
+            int threadID = store.GetActorThreadID(actor->GetFormID());
             if (threadID == -1) return "";
-            auto sexual = OStimNet::ThreadDataStore::GetSingleton().GetSexual(threadID);
-            if (!sexual.value_or(false)) return "";
+            if (store.GetThreadType(threadID) != ThreadType::Sexual) return "";
             if (!g_ostimThreadInterface) return "";
             int32_t maxSpeed     = g_ostimThreadInterface->GetMaxSpeed(static_cast<uint32_t>(threadID));
             if (maxSpeed <= 0) return "";
@@ -869,26 +975,27 @@ void Register() {
         [](RE::Actor* actor) -> std::string {
             if (!actor) return "unavailable";
             if (IsNotInOngoingEncounter(actor, "is_invite_to_your_sex_available")) return "unavailable";
-            int threadID = OStimNet::ThreadDataStore::GetSingleton().GetActorThreadID(actor->GetFormID());
+            auto& store = OStimNet::ThreadDataStore::GetSingleton();
+            int threadID = store.GetActorThreadID(actor->GetFormID());
             if (threadID == -1) return "unavailable";
-            auto sexual = OStimNet::ThreadDataStore::GetSingleton().GetSexual(threadID);
-            if (!sexual.value_or(false)) return "unavailable";
-            if (OStimNet::ThreadDataStore::GetSingleton().GetActorPtrs(threadID).size() >= 5) return "unavailable";
+            if (store.GetThreadType(threadID) != ThreadType::Sexual) return "unavailable";
+            if (store.GetActorPtrs(threadID).size() >= 5) return "unavailable";
             return OStimNet::ConfirmationModal::GetSingleton().IsOnCooldown("InviteToYourSex", actor)
                 ? "unavailable" : "available";
         });
 
     RegisterDecorator(
         "is_stop_sex_available",
-        "Returns 'available' if this actor is currently in a sexual OStim scene and the StopSex action is not on cooldown for them. "
-        "Returns 'unavailable' otherwise (actor not in a scene, scene is not sexual, or action is on cooldown).",
+        "Returns 'available' if this actor is currently in an active OStim scene (sexual, dance, or care) and the StopSex action is not on cooldown for them. "
+        "Returns 'unavailable' otherwise.",
         [](RE::Actor* actor) -> std::string {
             if (!actor) return "unavailable";
             if (IsNotInOngoingEncounter(actor, "is_stop_sex_available")) return "unavailable";
-            int threadID = OStimNet::ThreadDataStore::GetSingleton().GetActorThreadID(actor->GetFormID());
+            auto& store = OStimNet::ThreadDataStore::GetSingleton();
+            int threadID = store.GetActorThreadID(actor->GetFormID());
             if (threadID == -1) return "unavailable";
-            auto sexual = OStimNet::ThreadDataStore::GetSingleton().GetSexual(threadID);
-            if (!sexual.value_or(false)) return "unavailable";
+            const ThreadType tt = store.GetThreadType(threadID);
+            if (tt == ThreadType::Unset) return "unavailable";
             return OStimNet::ConfirmationModal::GetSingleton().IsOnCooldown("StopSex", actor)
                 ? "unavailable" : "available";
         });
@@ -1280,6 +1387,7 @@ static bool EvaluateExternalSexualThreadImpl(const std::vector<RE::FormID>& part
     ctx["actorNames"]        = OStimNet::FormatActorList(actorNameVec);
     ctx["participant_count"] = static_cast<int>(participantFormIDs.size());
     ctx["threadID"]          = threadID;
+    ctx["sceneDescription"]  = OStimNet::GetSceneDescription(static_cast<uint32_t>(threadID));
 
     // Also inject flat slots in case the prompt template needs them.
     for (int i = 0; i < 5; ++i) {
@@ -1476,6 +1584,7 @@ bool EvaluateNonSexualScene(const std::vector<RE::FormID>& participantFormIDs, c
     ctx["actorNames"]        = OStimNet::FormatActorList(actorNameVec);
     ctx["participant_count"] = static_cast<int>(participantFormIDs.size());
     ctx["activity"]          = activity;
+    ctx["isDance"]           = (activity == "dancing");
     ctx["intent"]            = intent;
     ctx["reason"]            = reason;
     if (initiatorFormID != 0) {
@@ -1722,6 +1831,7 @@ static bool EvaluateJoinOngoingSexImpl(RE::FormID joinerFormID,
     ctx["joinerName"]        = joinerName;
     ctx["joinerFormID"]      = static_cast<uint32_t>(joinerFormID);
     ctx["currentIntent"]     = currentIntent;
+    ctx["threadType"]        = ThreadTypeToString(store.GetThreadType(threadID));
     ctx["threadID"]          = threadID;
     ctx["participant_count"] = static_cast<int>(currentParticipantFormIDs.size()) + 1;
     ctx["reason"]            = reason;
@@ -1969,6 +2079,7 @@ static bool EvaluateInviteToSexImpl(RE::FormID inviterFormID,
     ctx["invitees"]          = inviteeUUIDs;
     ctx["inviteeNames"]      = OStimNet::FormatActorList(inviteeNameVec);
     ctx["currentIntent"]     = currentIntent;
+    ctx["threadType"]        = ThreadTypeToString(store.GetThreadType(threadID));
     ctx["threadID"]          = threadID;
     ctx["participant_count"] = static_cast<int>(currentParticipantFormIDs.size()) + static_cast<int>(inviteeFormIDs.size());
     ctx["reason"]            = reason;
@@ -2632,7 +2743,7 @@ std::string BuildDeterministicEncounterSummary(const EncounterStopSnapshot& snap
         ? snap.actorNames
         : (!snap.mainActorNames.empty() ? snap.mainActorNames : "Participants");
 
-    if (!snap.isSexual) {
+    if (snap.threadType != ThreadType::Sexual && snap.threadType != ThreadType::Dance) {
         if (snap.interrupted) {
             return (snap.interruptReason == "arrest")
                 ? ("The intimate moment involving " + participants + " was abruptly cut short by crime and guard intervention.")
@@ -2646,9 +2757,11 @@ std::string BuildDeterministicEncounterSummary(const EncounterStopSnapshot& snap
 
     if (snap.timeline.empty()) {
         if (snap.interrupted) {
+            const std::string noun = (snap.threadType == ThreadType::Dance)
+                ? "The dance involving " : "The sexual encounter involving ";
             return (snap.interruptReason == "arrest")
-                ? ("The sexual encounter involving " + participants + " was abruptly cut short by crime and guard intervention.")
-                : ("The sexual encounter involving " + participants + " was abruptly interrupted by sudden combat and danger.");
+                ? (noun + participants + " was abruptly cut short by crime and guard intervention.")
+                : (noun + participants + " was abruptly interrupted by sudden combat and danger.");
         }
         return "";
     }
@@ -2687,6 +2800,7 @@ std::string BuildDeterministicEncounterSummary(const EncounterStopSnapshot& snap
     for (const auto& e : snap.timeline) {
         if (e.kind == TimelineEntryKind::Continuation ||
             e.kind == TimelineEntryKind::IntentChanged ||
+            e.kind == TimelineEntryKind::Escalated ||
             e.kind == TimelineEntryKind::Pullout ||
             e.kind == TimelineEntryKind::Milestone ||
             e.kind == TimelineEntryKind::Climax) {
@@ -2929,6 +3043,7 @@ void TriggerSceneTransitionReaction(
         ctx["mainActorNames"]      = store.GetFormattedMainActorNames(threadID);
         ctx["secondaryActorNames"] = store.GetFormattedSecondaryActorNames(threadID);
         ctx["intent"]              = IntentToString(store.GetIntent(threadID));
+        ctx["threadType"]          = ThreadTypeToString(store.GetThreadType(threadID));
         ctx["previousDescription"] = transition.prevDescription;
         ctx["currentDescription"]  = transition.currDescription;
         ctx["contextNote"]         = transition.consumedContextNote;
@@ -3115,7 +3230,7 @@ void SummarizeEncounterAndFireStop(EncounterStopSnapshot snapshot) {
         }
     };
 
-    const bool needsMetaRecap = snapshot.isSexual &&
+    const bool needsMetaRecap = (snapshot.threadType == ThreadType::Sexual || snapshot.threadType == ThreadType::Dance) &&
                                 (snapshot.timeline.size() > 1 || (snapshot.interrupted && !snapshot.timeline.empty())) &&
                                 PublicSendCustomPromptToLLM != nullptr;
 
@@ -3140,6 +3255,7 @@ void SummarizeEncounterAndFireStop(EncounterStopSnapshot snapshot) {
     ctx["mainActorNames"]      = snapshot.mainActorNames;
     ctx["secondaryActorNames"] = snapshot.secondaryActorNames;
     ctx["intent"]              = IntentToString(snapshot.intent);
+    ctx["threadType"]          = ThreadTypeToString(snapshot.threadType);
     ctx["interrupted"]           = snapshot.interrupted;
     ctx["interruptReason"]       = snapshot.interruptReason;
     ctx["notablePhysicalTraits"] = snapshot.notablePhysicalTraits;

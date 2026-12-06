@@ -3,6 +3,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include "ThreadRegistry.h"
 
 namespace RE {
     class Actor;
@@ -24,7 +25,7 @@ namespace OStimNet::UI {
             std::vector<RE::Actor*> mainActors);
 
         /// Opens the unified Magelight setup modal for a non-OStimNet (external) OStim thread.
-        void ShowExternalThreadSetup(int threadID);
+        void ShowExternalThreadSetup(int threadID, ThreadType detectedType = ThreadType::Sexual);
 
         /// Opens the Magelight actor-role checklist modal for an active thread.
         /// Pass `requestedIntent` empty to keep the current intent and only change actor roles.

@@ -38,6 +38,7 @@ Function RegisterEventSchema() global
         + "{\"name\": \"mainActorNames\", \"type\": 0, \"required\": true, \"description\": \"Main actors in thread, their role based on intent: initiators, service providers, dom, agressors\"}," \
         + "{\"name\": \"secondaryActorNames\", \"type\": 0, \"required\": true, \"description\": \"Secondary actors in thread, their role based on intent: accepting, service receivers, sub, victims\"}," \
         + "{\"name\": \"isSexual\", \"type\": 2, \"required\": true, \"description\": \"Indicates if the scene is sexual.\"}," \
+        + "{\"name\": \"threadType\", \"type\": 0, \"required\": false, \"description\": \"Thread category: sexual|care|dance.\"}," \
         + "{\"name\": \"skipTrigger\", \"type\": 2, \"required\": false, \"description\": \"If trigger should be skipped.\"}," \
         + "{\"name\": \"speaker\", \"type\": 0, \"required\": false, \"description\": \"Speaker actor name.\"}," \
         + "{\"name\": \"threadID\", \"type\": 1, \"required\": true, \"description\": \"OStim Thread ID.\"}" \

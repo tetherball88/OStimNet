@@ -1,2 +1,8 @@
-{% set speakingNpc = decnpc(npc.UUID) %}
+{% set speakingNpc = decnpc(npc.UUID) %}{% set _tt = ostimnet_actor_thread_type(npc.UUID) %}
+{% if _tt == "dance" -%}
+{{speakingNpc.name}} ends the ongoing dance. Use when explicitly stopping or finishing the dance, NOT for changing dance moves (use ChangeDance) or escalating into sex (use EscalateToSex).
+{%- else if _tt == "care" -%}
+{{speakingNpc.name}} ends the ongoing affectionate care scene (hug/kiss). Use when explicitly pulling away or ending the embrace, NOT for escalating into sex (use EscalateToSex).
+{%- else -%}
 {{speakingNpc.name}} permanently ends sex scene with no intention to continue. Use when explicitly demanding to stop sex entirely and definitively, NOT for breaks, pace adjustments, position changes, dominance play, or dirty talk.
+{%- endif %}

@@ -4,6 +4,7 @@
 #include <unordered_set>
 #include "api/OstimNG-API-Thread.h"
 #include "api/OStimNavigator_PublicAPI.h"
+#include "ActorUtils.h"
 #include "DebounceQueue.h"
 #include "EventPayloadBuilder.h"
 #include "OStimEventHelpers.h"
@@ -87,6 +88,9 @@ public:
         _suppressNextSceneChange.clear();
         _suppressNextSpeedChange.clear();
         _skipNextSceneTrigger.clear();
+        _pendingEscalationCue.clear();
+        _lastValidDanceScene.clear();
+        _lastDanceBounceToastAt.clear();
         ThreadDataStore::GetSingleton().ClearAll();
         ScheduledEvalService::GetSingleton().Reset();
         PulloutService::GetSingleton().Reset();
@@ -103,6 +107,9 @@ public:
         _suppressNextSceneChange.erase(threadID);
         _suppressNextSpeedChange.erase(threadID);
         _skipNextSceneTrigger.erase(threadID);
+        _pendingEscalationCue.erase(threadID);
+        _lastValidDanceScene.erase(threadID);
+        _lastDanceBounceToastAt.erase(threadID);
         ThreadDataStore::GetSingleton().ClearThread(threadID);
         AfterglowService::GetSingleton().OnThreadEnd(threadID);
         OVirginityService::GetSingleton().ClearThread(threadID);
@@ -117,6 +124,104 @@ public:
     /// Clears any pending one-shot scene-change trigger suppression for `threadID`.
     void ClearSkipNextSceneTrigger(int threadID) {
         _skipNextSceneTrigger.erase(threadID);
+    }
+
+    // Detects whether a scene or its actors represent a dance animation via pure
+    // OStim structural metadata (canonical action "dancing", scene tag "dance"/"dancing",
+    // or OStimDancingFaction).
+    static bool IsDanceSceneOrActors(const char* sceneID, const std::vector<uint32_t>& actorFormIDs = {}) {
+        if (sceneID && sceneID[0] != '\0') {
+            if (ONavIsDanceScene) {
+                if (ONavIsDanceScene(sceneID)) return true;
+            } else {
+                if (ONavGetSceneActions) {
+                    const char* acts = ONavGetSceneActions(sceneID);
+                    if (acts && std::string_view(acts).find("\"dancing\"") != std::string_view::npos) {
+                        return true;
+                    }
+                }
+                if (ONavGetSceneTags) {
+                    const char* tags = ONavGetSceneTags(sceneID);
+                    if (tags) {
+                        std::string_view sv(tags);
+                        if (sv.find("\"dance\"") != std::string_view::npos ||
+                            sv.find("\"dancing\"") != std::string_view::npos) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        for (uint32_t fid : actorFormIDs) {
+            if (auto* a = RE::TESForm::LookupByID<RE::Actor>(fid)) {
+                if (ActorUtils::IsInFactionByEditorID(a, "OStimDancingFaction")) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // Checks whether sceneID passes the active dance tag filter (requiredTags/excludedTags + non-sexual).
+    static bool ScenePassesActiveDanceFilter(const char* sceneID) {
+        if (!sceneID || sceneID[0] == '\0') return false;
+        if (ONavSceneMatchesDanceFilter) {
+            const auto& cfg = Config::GetSingleton();
+            return ONavSceneMatchesDanceFilter(
+                sceneID,
+                cfg.DanceRequiredTags().c_str(),
+                cfg.DanceExcludedTags().c_str());
+        }
+        return IsDanceSceneOrActors(sceneID);
+    }
+
+    // Promotes an active Care or Dance thread to Sexual in-place (without tearing down OStim).
+    // If mainActors is empty, existing roles are preserved.
+    void EscalateActiveThreadToSexual(int threadID,
+                                      Intent newIntent,
+                                      std::vector<RE::Actor*> mainActors = {},
+                                      std::vector<RE::Actor*> secondaryActors = {}) {
+        auto& store = ThreadRegistry::GetSingleton();
+        const ThreadType oldType = store.GetThreadType(threadID);
+        if (oldType == ThreadType::Sexual) {
+            SKSE::log::debug("OStimEventListener: EscalateActiveThreadToSexual thread {} is already Sexual", threadID);
+            return;
+        }
+        const ThreadType fromType = (oldType == ThreadType::Unset) ? ThreadType::Care : oldType;
+
+        Intent effectiveIntent = newIntent;
+        if (effectiveIntent == Intent::Unset || effectiveIntent == Intent::Platonic) {
+            Intent cur = store.GetIntent(threadID);
+            effectiveIntent = (cur != Intent::Unset && cur != Intent::Platonic) ? cur : Intent::Lustful;
+        }
+
+        store.SetOStimNet(threadID, true);
+        store.SetThreadType(threadID, ThreadType::Sexual);
+        store.SetIntent(threadID, effectiveIntent);
+        if (!mainActors.empty()) {
+            store.SetMainActors(threadID, std::move(mainActors));
+            store.SetSecondaryActors(threadID, std::move(secondaryActors));
+        }
+
+        RE::Actor* speaker = SelectSpeakerActor(threadID, Config::GetSingleton().CommentGenderPriority());
+        std::string json = EventPayloadBuilder::BuildThreadEscalated(threadID, fromType, speaker);
+        std::string msg;
+        {
+            auto parsed = nlohmann::json::parse(json, nullptr, /*allow_exceptions=*/false);
+            if (!parsed.is_discarded() && parsed.is_object()) {
+                msg = parsed.value("msg", "");
+            }
+        }
+        store.AppendTimelineEvent(threadID, TimelineEntryKind::Escalated, msg, msg);
+        _pendingEscalationCue.insert(threadID);
+        if (fromType == ThreadType::Care) {
+            ScheduledEvalService::GetSingleton().OnThreadStart(threadID);
+        }
+        SkyrimNetIntegration::CaptureThreadPhysicalTraits(threadID);
+        SKSE::log::info("OStimEventListener: thread {} escalated in-place from '{}' -> 'sexual' (intent={})",
+                        threadID, ThreadTypeToString(fromType), IntentToString(effectiveIntent));
+
+        FireModEvent("ostimnet_escalated", json.c_str(), static_cast<float>(threadID), speaker);
     }
 
 
@@ -192,6 +297,14 @@ private:
     // has the 'climaxing' tag (i.e. the post-climax transition scene).
     // Consumed (and cleared) the next time OnSceneChanged fires for that thread.
     std::unordered_set<int> _skipNextSceneTrigger;
+
+    // Threads that just escalated in-place from Care/Dance to Sexual and should
+    // fire an "escalated" reaction cue on their next settled sexual scene.
+    std::unordered_set<int> _pendingEscalationCue;
+
+    // Last valid dance scene per Dance thread (used for soft navigation bounce-back).
+    std::unordered_map<int, std::string> _lastValidDanceScene;
+    std::unordered_map<int, std::chrono::steady_clock::time_point> _lastDanceBounceToastAt;
 
     // Unified background service: debounces scene changes, climax batches, speed
     // changes, and thread-end grace timers, and runs periodic spectator/proximity scans.
@@ -302,9 +415,16 @@ private:
             std::vector<uint32_t> oldActorFIDs = (sourceID == threadID)
                 ? preUpdateFormIDs
                 : ThreadRegistry::GetSingleton().GetActorFormIDs(sourceID);
+            ThreadDataStore::GetSingleton().DiscardPendingClaimsForActors(newActors);
             ThreadDataStore::GetSingleton().CopyStateForContinuation(sourceID, threadID, preUpdateFormIDs);
             _suppressNextSpeedChange.insert(threadID);
-            OnThreadContinued(sourceID, threadID, oldActorFIDs);
+            const ThreadType escalatedFrom = ThreadRegistry::GetSingleton().ConsumeContinuationEscalatedFrom(threadID);
+            if (escalatedFrom != ThreadType::Unset) {
+                _suppressNextSceneChange.insert(threadID);
+                OnThreadEscalatedContinuation(sourceID, threadID, escalatedFrom);
+            } else {
+                OnThreadContinued(sourceID, threadID, oldActorFIDs);
+            }
             AfterglowService::GetSingleton().OnThreadEnd(sourceID);
             OVirginityService::GetSingleton().TransferForContinuation(sourceID, threadID, newActors);
             // Carry non-participant spectators over; drop the ones who just joined the scene.
@@ -374,10 +494,17 @@ private:
             ? Config::GetSingleton().ExternalScenesPlayerThread()
             : Config::GetSingleton().ExternalScenesNpcThreads();
 
+        const char* curScene = (g_ostimThreadInterface && g_ostimThreadInterface->IsThreadValid(static_cast<uint32_t>(threadID)))
+            ? g_ostimThreadInterface->GetCurrentSceneID(static_cast<uint32_t>(threadID))
+            : nullptr;
+        const ThreadType detectedType = (ScenePassesActiveDanceFilter(curScene) || IsDanceSceneOrActors(curScene, newActors))
+            ? ThreadType::Dance
+            : ThreadType::Sexual;
+
         if (manualSetup) {
-            SKSE::log::info("OStimEventListener: thread {} is non-OStimNet (isPlayer={}), manual setup enabled — opening Magelight setup modal",
-                            threadID, isPlayer);
-            UI::ThreadSetupModal::GetSingleton().ShowExternalThreadSetup(threadID);
+            SKSE::log::info("OStimEventListener: thread {} is non-OStimNet (isPlayer={}, detectedType={}), manual setup enabled — opening Magelight setup modal",
+                            threadID, isPlayer, ThreadTypeToString(detectedType));
+            UI::ThreadSetupModal::GetSingleton().ShowExternalThreadSetup(threadID, detectedType);
         } else {
             SKSE::log::info("OStimEventListener: thread {} is non-OStimNet, queuing LLM evaluation", threadID);
             SkyrimNetIntegration::EvaluateExternalSexualThread(actorFormIDs, threadID);
@@ -441,6 +568,9 @@ private:
     // Runs full end-of-encounter teardown and fires ostimnet_stop.
     void FinalizeThreadEnd(int threadID, const std::string& interruptReason) {
         SKSE::log::info("OStimEventListener: thread {} finalized end (interruptReason='{}')", threadID, interruptReason);
+        _pendingEscalationCue.erase(threadID);
+        _lastValidDanceScene.erase(threadID);
+        _lastDanceBounceToastAt.erase(threadID);
         UI::ModalManager::GetSingleton().CancelModalsForThread(threadID);
         OnThreadEnd(threadID, interruptReason);
         ThreadDataStore::GetSingleton().ClearThread(threadID);
@@ -471,11 +601,58 @@ private:
                             threadID, sceneID ? sceneID : "");
             return;
         }
+        // Dance thread soft navigation restriction: allow matching dance scenes and
+        // idle/intro/transition hubs (e.g. BallroomDancesFmHub so the player can switch dances),
+        // but bounce back immediately if the player navigates into a non-matching animation.
+        if (sceneID && sceneID[0] != '\0' &&
+            ThreadDataStore::GetSingleton().GetThreadType(threadID) == ThreadType::Dance) {
+            const bool matchesDance = ScenePassesActiveDanceFilter(sceneID);
+            if (matchesDance) {
+                _lastValidDanceScene[threadID] = sceneID;
+            } else {
+                const bool isHubOrTransit =
+                    (ONavIsTransit && ONavIsTransit(sceneID)) ||
+                    (ONavIsIdle && ONavIsIdle(sceneID)) ||
+                    (ONavIsIntro && ONavIsIntro(sceneID));
+                if (!isHubOrTransit && Config::GetSingleton().DanceRestrictNavigation()) {
+                    _dq.CancelSceneChange(threadID);
+                    auto itLast = _lastValidDanceScene.find(threadID);
+                    if (itLast != _lastValidDanceScene.end() && !itLast->second.empty() && itLast->second != sceneID) {
+                        const std::string targetScene = itLast->second;
+                        SKSE::log::info("OStimEventListener: thread {} Dance navigation blocked '{}' -> bouncing back to '{}'",
+                                        threadID, sceneID, targetScene);
+                        _suppressNextSceneChange.insert(threadID);
+                        if (auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton()) {
+                            RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> nullCb;
+                            int argTid = threadID;
+                            RE::BSFixedString argScene(targetScene);
+                            bool argFades = false;
+                            vm->DispatchStaticCall(
+                                "OThread", "WarpTo",
+                                RE::MakeFunctionArguments(std::move(argTid), std::move(argScene), std::move(argFades)),
+                                nullCb);
+                        } else if (g_ostimThreadInterface) {
+                            g_ostimThreadInterface->NavigateToSearchResult(static_cast<uint32_t>(threadID), targetScene.c_str());
+                        }
+                        const auto now = std::chrono::steady_clock::now();
+                        auto& lastToast = _lastDanceBounceToastAt[threadID];
+                        if (lastToast.time_since_epoch().count() == 0 ||
+                            std::chrono::duration_cast<std::chrono::seconds>(now - lastToast).count() >= 3) {
+                            lastToast = now;
+                            RE::SendHUDMessage::ShowHUDMessage(
+                                "OStimNet: Only ballroom dances are allowed in this thread. Use Escalate to Sex to switch to sex.");
+                        }
+                    }
+                    return;
+                }
+            }
+        }
         // Skip idle/intro/transition scenes — they are not meaningful scene changes.
         // However, if this transition has at least one actor with the 'climaxing' tag,
         // mark the thread so the *next* real scene change will have skipTrigger=true.
         if (ONavIsIdle && ONavIsIntro && ONavIsTransit && sceneID) {
-            bool isIdleOrTransit = ONavIsIdle(sceneID) || ONavIsTransit(sceneID);
+            const bool isDance = ScenePassesActiveDanceFilter(sceneID);
+            bool isIdleOrTransit = ONavIsTransit(sceneID) || (ONavIsIdle(sceneID) && !isDance);
             SKSE::log::info("OStimEventListener: thread {} isIdleOrTransit({}) = {}", threadID, sceneID, isIdleOrTransit);
             if (isIdleOrTransit) {
                 _dq.CancelSceneChange(threadID);
@@ -525,6 +702,9 @@ private:
             const char* rawScene = g_ostimThreadInterface->GetCurrentSceneID(static_cast<uint32_t>(threadID));
             if (rawScene) curSceneID = rawScene;
         }
+        if (ThreadRegistry::GetSingleton().IsDance(threadID) && !curSceneID.empty()) {
+            _lastValidDanceScene[threadID] = curSceneID;
+        }
 
         RE::Actor* speaker = SelectSpeakerActor(threadID, Config::GetSingleton().CommentGenderPriority());
         std::string startJson;
@@ -558,9 +738,78 @@ private:
                 threadID, ExtractPositionFromSceneTags(curSceneID.c_str()));
         }
         ThreadDataStore::GetSingleton().RecordInitialScene(threadID, curSceneID, initialBaseDesc, initialPace);
-        SkyrimNetIntegration::CaptureThreadPhysicalTraits(threadID);
+        if (ThreadRegistry::GetSingleton().IsSexual(threadID)) {
+            SkyrimNetIntegration::CaptureThreadPhysicalTraits(threadID);
+        }
 
         FireModEvent("ostimnet_start", startJson.c_str(), static_cast<float>(threadID), speaker);
+    }
+
+    // Fired when a Care or Dance thread restarts seamlessly into a Sexual thread (escalation).
+    void OnThreadEscalatedContinuation(int oldThreadID, int newThreadID, ThreadType escalatedFrom) {
+        SKSE::log::info("OStimEventListener: thread {} escalated from '{}' as thread {}",
+                        oldThreadID, ThreadTypeToString(escalatedFrom), newThreadID);
+        ScheduledEvalService::GetSingleton().OnThreadStart(newThreadID);
+
+        const bool undressingEnabled = ThreadRegistry::GetSingleton().IsPlayerThread(newThreadID)
+            ? Config::GetSingleton().EnableUndressingPlayer()
+            : Config::GetSingleton().EnableUndressingNpc();
+        const bool startsWithUndressing = undressingEnabled &&
+            ThreadRegistry::GetSingleton().ResolveStartsUndressing(newThreadID);
+        if (startsWithUndressing) {
+            ThreadDataStore::GetSingleton().SetUndressing(newThreadID, true);
+            SKSE::log::info("OStimEventListener: escalated thread {} undressing state initialised -> true", newThreadID);
+        }
+
+        std::string curSceneID;
+        if (g_ostimThreadInterface && g_ostimThreadInterface->IsThreadValid(static_cast<uint32_t>(newThreadID))) {
+            const char* rawScene = g_ostimThreadInterface->GetCurrentSceneID(static_cast<uint32_t>(newThreadID));
+            if (rawScene) curSceneID = rawScene;
+        }
+        if (!curSceneID.empty()) {
+            ThreadDataStore::GetSingleton().SetCurrentPosition(
+                newThreadID, ExtractPositionFromSceneTags(curSceneID.c_str()));
+            OVirginityService::GetSingleton().ClampInitialVirginSpeed(newThreadID, curSceneID.c_str());
+        }
+
+        RE::Actor* speaker = SelectSpeakerActor(newThreadID, Config::GetSingleton().CommentGenderPriority());
+        std::string json = EventPayloadBuilder::BuildThreadEscalated(newThreadID, escalatedFrom, speaker);
+        std::string escalationSummary;
+        {
+            auto parsed = nlohmann::json::parse(json, nullptr, /*allow_exceptions=*/false);
+            if (!parsed.is_discarded() && parsed.is_object()) {
+                escalationSummary = parsed.value("msg", "");
+            }
+        }
+
+        std::string newBaseDesc;
+        if (startsWithUndressing) {
+            const auto& actorPtrs = ThreadRegistry::GetSingleton().GetActorPtrs(newThreadID);
+            std::string name0 = actorPtrs.size() > 0 ? ThreadRegistry::GetActorDisplayName(actorPtrs[0], "Actor 1") : "Actor 1";
+            std::string name1 = actorPtrs.size() > 1 ? ThreadRegistry::GetActorDisplayName(actorPtrs[1], "Actor 2") : "Actor 2";
+            newBaseDesc = name0 + " and " + name1 + " begin undressing each other.";
+        } else {
+            newBaseDesc = GetSceneDescriptionWithoutPace(static_cast<uint32_t>(newThreadID), curSceneID);
+        }
+        const std::string paceTier = startsWithUndressing ? "" : ComputeScenePaceTier(static_cast<uint32_t>(newThreadID));
+
+        ThreadDataStore::GetSingleton().AppendTimelineEvent(newThreadID, TimelineEntryKind::Escalated, escalationSummary, escalationSummary);
+        auto transition = ThreadDataStore::GetSingleton().RecordSceneTransition(newThreadID, curSceneID, newBaseDesc, paceTier);
+        SkyrimNetIntegration::CaptureThreadPhysicalTraits(newThreadID);
+
+        FireModEvent("ostimnet_escalated", json.c_str(), static_cast<float>(newThreadID), speaker);
+
+        bool skipTrigger = Config::GetSingleton().IsMuted();
+        if (!skipTrigger && Config::GetSingleton().CommentsPrioritizeNearestThread()) {
+            int priorityThread = SelectPriorityThread(ThreadRegistry::GetSingleton().GetActiveThreadActors());
+            if (priorityThread != -1 && priorityThread != newThreadID) {
+                skipTrigger = true;
+            }
+        }
+        if (!skipTrigger) {
+            ThreadDataStore::GetSingleton().TryConsumeCommentCooldown(newThreadID, 0);
+            SkyrimNetIntegration::TriggerSceneTransitionReaction(newThreadID, transition, "escalated");
+        }
     }
 
     // Fired when a thread starts that continues an older thread (actor was added/removed).
@@ -595,14 +844,17 @@ private:
         const std::string paceTier    = ComputeScenePaceTier(static_cast<uint32_t>(newThreadID));
         auto transition = ThreadDataStore::GetSingleton().RecordContinuationTransition(
             newThreadID, joinSummary, curSceneID, newBaseDesc, paceTier);
-        SkyrimNetIntegration::CaptureThreadPhysicalTraits(newThreadID);
+        if (ThreadRegistry::GetSingleton().IsSexual(newThreadID)) {
+            SkyrimNetIntegration::CaptureThreadPhysicalTraits(newThreadID);
+        }
 
         // Concise 1-line persistent milestone in recent_events (skipTrigger=true).
         FireModEvent("ostimnet_continue_thread", json.c_str(), static_cast<float>(newThreadID), speaker);
 
         // Trigger spoken transition reaction via "meta" diff + Jev speaker if unmuted & priority thread.
+        const ThreadType contType = ThreadDataStore::GetSingleton().GetThreadType(newThreadID);
         bool skipTrigger = Config::GetSingleton().IsMuted() ||
-                           !ThreadDataStore::GetSingleton().GetSexual(newThreadID).value_or(false);
+                           (contType != ThreadType::Sexual && contType != ThreadType::Dance);
         if (!skipTrigger && Config::GetSingleton().CommentsPrioritizeNearestThread()) {
             int priorityThread = SelectPriorityThread(ThreadRegistry::GetSingleton().GetActiveThreadActors());
             if (priorityThread != -1 && priorityThread != newThreadID) {
@@ -645,6 +897,22 @@ private:
             }
         }
 
+        // Manual OStim UI auto-escalation: if a Care thread (or unrestricted Dance thread)
+        // navigates directly into an explicit sexual scene (non-dance), promote to Sexual automatically.
+        {
+            const ThreadType curType = ThreadDataStore::GetSingleton().GetThreadType(threadID);
+            const bool allowAutoEscalate =
+                (curType == ThreadType::Care) ||
+                (curType == ThreadType::Dance && !Config::GetSingleton().DanceRestrictNavigation());
+            if (!fromEndFlush &&
+                allowAutoEscalate &&
+                !sceneID.empty() &&
+                !ScenePassesActiveDanceFilter(sceneID.c_str()) &&
+                AfterglowService::IsSexualScene(sceneID.c_str())) {
+                EscalateActiveThreadToSexual(threadID, Intent::Unset);
+            }
+        }
+
         if (!fromEndFlush) {
             ScheduledEvalService::GetSingleton().OnSceneChanged(threadID);
         }
@@ -655,7 +923,7 @@ private:
         const std::string baseDesc = GetSceneDescriptionWithoutPace(static_cast<uint32_t>(threadID), sceneID);
         const std::string paceTier = ComputeScenePaceTier(static_cast<uint32_t>(threadID));
         auto transition = ThreadDataStore::GetSingleton().RecordSceneTransition(threadID, sceneID, baseDesc, paceTier);
-        if (!fromEndFlush) {
+        if (!fromEndFlush && ThreadRegistry::GetSingleton().IsSexual(threadID)) {
             SkyrimNetIntegration::CaptureThreadPhysicalTraits(threadID);
         }
 
@@ -670,9 +938,10 @@ private:
             return;
         }
 
+        const ThreadType curThreadType = ThreadDataStore::GetSingleton().GetThreadType(threadID);
         bool skipTrigger = Config::GetSingleton().IsMuted() ||
                            postSpecialSkip ||
-                           !ThreadDataStore::GetSingleton().GetSexual(threadID).value_or(false);
+                           (curThreadType != ThreadType::Sexual && curThreadType != ThreadType::Dance);
         if (postSpecialSkip) {
             SKSE::log::info("OStimEventListener: thread {} scene change skipTrigger=true (post-climax/virginity transition)", threadID);
         }
@@ -689,14 +958,17 @@ private:
             return;
         }
 
-        const int cooldownSec = Config::GetSingleton().CommentCooldownSeconds();
+        const bool escalatedNow = !ThreadDataStore::GetSingleton().IsUndressing(threadID) &&
+                                  (_pendingEscalationCue.erase(threadID) > 0);
+        const int cooldownSec = escalatedNow ? 0 : Config::GetSingleton().CommentCooldownSeconds();
         if (!ThreadDataStore::GetSingleton().TryConsumeCommentCooldown(threadID, cooldownSec)) {
             SKSE::log::info("OStimEventListener: thread {} scene change comment on cooldown ({}s), recorded in timeline only",
                             threadID, cooldownSec);
             return;
         }
 
-        SkyrimNetIntegration::TriggerSceneTransitionReaction(threadID, transition, "scene_change");
+        SkyrimNetIntegration::TriggerSceneTransitionReaction(
+            threadID, transition, escalatedNow ? "escalated" : "scene_change");
     }
 
     // Fired when the animation speed of a thread changes.
@@ -733,7 +1005,7 @@ private:
         }
 
         bool skipTrigger = Config::GetSingleton().IsMuted() ||
-                           !ThreadDataStore::GetSingleton().GetSexual(threadID).value_or(false);
+                           !ThreadDataStore::GetSingleton().IsSexual(threadID);
         if (!skipTrigger && Config::GetSingleton().CommentsPrioritizeNearestThread()) {
             int priorityThread = SelectPriorityThread(ThreadRegistry::GetSingleton().GetActiveThreadActors());
             if (priorityThread != -1 && priorityThread != threadID) {

@@ -1,6 +1,7 @@
 {% set isGroup = default(participantCount, 2) >= 3 -%}
+{% set isDance = default(threadType, "sexual") == "dance" -%}
 [system]
-You narrate the live physical transition between two consecutive moments of an ongoing intimate scene in Skyrim involving {{ actorNames }} (intent: `{{ intent }}`, leading: {{ mainActorNames }}{% if secondaryActorNames != "" %}, receptive/supporting: {{ secondaryActorNames }}{% endif %}).
+You narrate the live physical transition between two consecutive moments of an ongoing {% if isDance %}dance{% else %}intimate scene{% endif %} in Skyrim involving {{ actorNames }} (intent: `{{ intent }}`, leading: {{ mainActorNames }}{% if secondaryActorNames != "" %}, receptive/supporting: {{ secondaryActorNames }}{% endif %}).
 
 Compare the PREVIOUS moment and the NEW moment (plus any transition event) and narrate **the movement that just happened** in {% if isGroup %}**2–3 natural, vivid plain-text sentences (45–85 words)**{% else %}**1–2 natural, vivid plain-text sentences (25–50 words)**{% endif %}.
 

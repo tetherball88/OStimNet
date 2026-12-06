@@ -351,6 +351,10 @@ inline void (*ONavRecordRagSelection)(const char* sceneId) = nullptr;
 inline bool (*ONavIsSceneClimaxStage)(const char* sceneId) = nullptr;
 inline bool (*ONavIsRagReady)() = nullptr;
 inline void (*ONavTriggerRagSync)() = nullptr;
+inline bool (*ONavIsDanceScene)(const char* sceneId) = nullptr;
+inline bool (*ONavHasDanceScenes)() = nullptr;
+inline bool (*ONavSceneMatchesDanceFilter)(const char* sceneId, const char* requiredTagsCsv, const char* excludedTagsCsv) = nullptr;
+inline bool (*ONavHasMatchingDanceScenes)(const char* requiredTagsCsv, const char* excludedTagsCsv) = nullptr;
 #endif
 
 /**
@@ -456,6 +460,18 @@ inline bool ONavFindFunctions() {
 
     ONavTriggerRagSync = reinterpret_cast<void(*)()>(
         GetProcAddress(hDLL, "ONavTriggerRagSync"));
+
+    ONavIsDanceScene = reinterpret_cast<bool(*)(const char*)>(
+        GetProcAddress(hDLL, "ONavIsDanceScene"));
+
+    ONavHasDanceScenes = reinterpret_cast<bool(*)()>(
+        GetProcAddress(hDLL, "ONavHasDanceScenes"));
+
+    ONavSceneMatchesDanceFilter = reinterpret_cast<bool(*)(const char*, const char*, const char*)>(
+        GetProcAddress(hDLL, "ONavSceneMatchesDanceFilter"));
+
+    ONavHasMatchingDanceScenes = reinterpret_cast<bool(*)(const char*, const char*)>(
+        GetProcAddress(hDLL, "ONavHasMatchingDanceScenes"));
 
     return ONavBuildSceneDescription != nullptr;
 }

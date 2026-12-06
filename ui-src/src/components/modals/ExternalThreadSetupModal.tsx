@@ -24,8 +24,11 @@ interface ExternalActorSpec {
   name: string
 }
 
+type ExternalSceneType = 'sexual' | 'dance' | 'non_sexual'
+
 const SCENE_TYPE_OPTIONS: SelectOption[] = [
   { value: 'sexual', label: 'Sexual Encounter' },
+  { value: 'dance', label: 'Dance' },
   { value: 'non_sexual', label: 'Non-Sexual / Affectionate' },
 ]
 
@@ -48,6 +51,12 @@ const NON_SEXUAL_INTENT_OPTIONS: SelectOption[] = [
   { value: 'lustful', label: 'Lustful' },
   { value: 'transactional', label: 'Transactional' },
 ]
+
+function normalizeSceneType(raw: unknown): ExternalSceneType {
+  if (raw === 'dance') return 'dance'
+  if (raw === 'non_sexual' || raw === 'care') return 'non_sexual'
+  return 'sexual'
+}
 
 function getRoleLabel(intent: string): string {
   switch (intent) {
@@ -72,22 +81,26 @@ export const ExternalThreadSetupModal: React.FC<CustomModalTemplateProps> = ({
     ? modal.customData!.actors
     : []
 
-  const [sceneType, setSceneType] = useState<'sexual' | 'non_sexual'>('sexual')
-  const [intent, setIntent] = useState<string>('romantic')
+  const initialSceneType = normalizeSceneType(modal.customData?.detectedSceneType)
+  const initialIntent = initialSceneType === 'sexual' ? 'romantic' : 'platonic'
+
+  const [sceneType, setSceneType] = useState<ExternalSceneType>(initialSceneType)
+  const [intent, setIntent] = useState<string>(initialIntent)
   const [checkedIds, setCheckedIds] = useState<string[]>(() =>
     actors.length >= 2 ? [actors[0].id] : actors.map((a) => a.id),
   )
 
   useEffect(() => {
-    setSceneType('sexual')
-    setIntent('romantic')
+    const detected = normalizeSceneType(modal.customData?.detectedSceneType)
+    setSceneType(detected)
+    setIntent(detected === 'sexual' ? 'romantic' : 'platonic')
     setCheckedIds(actors.length >= 2 ? [actors[0].id] : actors.map((a) => a.id))
   }, [modal.modalId])
 
   const handleSceneTypeChange = (nextType: string) => {
-    const normalized = nextType === 'non_sexual' ? 'non_sexual' : 'sexual'
+    const normalized = normalizeSceneType(nextType)
     setSceneType(normalized)
-    if (normalized === 'non_sexual') {
+    if (normalized !== 'sexual') {
       if (
         intent !== 'platonic' &&
         intent !== 'romantic' &&
@@ -114,7 +127,7 @@ export const ExternalThreadSetupModal: React.FC<CustomModalTemplateProps> = ({
         ? 'danger'
         : intent === 'dom'
           ? 'warning'
-          : sceneType === 'non_sexual'
+          : sceneType === 'non_sexual' || sceneType === 'dance'
             ? 'success'
             : 'default'
 

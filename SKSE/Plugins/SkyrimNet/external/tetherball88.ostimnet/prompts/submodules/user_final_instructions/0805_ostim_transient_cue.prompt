@@ -23,6 +23,9 @@ Let out an immediate, breathless in-character reaction or warning right on the e
         {% elif cueData.type == "afterglow" %}
 **Post-Climax Afterglow (Respond Naturally):** {{ cueData.cue }}
 The climax has just passed and you have settled into quiet afterglow together. Respond naturally in character — catching your breath, warm closeness, pillow talk, or quiet reflection fitting the encounter's tone.
+        {% elif cueData.type == "escalated" %}
+**Scene Escalated Into Sex (Respond Immediately):** {{ cueData.cue }}
+The ongoing dance or embrace has just crossed the line into sex. React directly in character to the sudden surge in tension, closeness, and desire right now.
         {% elif cueData.type == "interrupted" %}
 **Scene Abruptly Interrupted (Respond Immediately):** {{ cueData.cue }}
 Snap out of passion immediately and react in character to getting interrupted mid-act — shock, alarm, embarrassment, frustration, or battle readiness.

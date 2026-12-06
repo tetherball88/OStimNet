@@ -1,0 +1,33 @@
+customCategory: TTON_CategoryStart
+name: StartDance
+description: "{{render_template(\"ostimnet_actions/ostimnet_action_start_dance\")}}"
+questEditorId: TTON_MainController
+scriptName: TTON_Actions
+executionFunctionName: StartDanceActionExecute
+parameterMapping:
+  - type: speaker
+    name: akActor
+    description: Speaker Actor parameter (triggering entity)
+  - type: dynamic
+    name: participant1
+    description: Display name of the dance partner, exactly as listed under available partners. Leave empty for a solo dance.
+    useNearbyActors: false
+    optional: true
+  - type: dynamic
+    name: intent
+    description: platonic|romantic|lustful|transactional
+  - type: dynamic
+    name: initiator
+    description: Actor's display name who initiated or requested the dance.
+    useNearbyActors: false
+  - type: dynamic
+    name: reasoning
+    description: Short 1-2 sentence description of the style/mood of dance and why these participants are dancing.
+enabled: true
+eligibilityRules:
+  - conditions:
+      - decoratorName: is_start_dance_available
+        arguments:
+          - currentActor
+        comparisonOperator: ==
+        expectedValue: "available"

@@ -12,22 +12,28 @@ inline nlohmann::json BuildBaseEventJson(const std::string& type, const std::str
                                          Intent intent, std::optional<bool> isSexual,
                                          const std::string& mainActorNames,
                                          const std::string& secondaryActorNames,
-                                         const std::string& speaker = "") {
+                                         const std::string& speaker = "",
+                                         ThreadType threadType = ThreadType::Unset) {
     nlohmann::json j;
+    ThreadType effectiveType = threadType;
+    if (effectiveType == ThreadType::Unset && isSexual.has_value()) {
+        effectiveType = *isSexual ? ThreadType::Sexual : ThreadType::Care;
+    }
     j["tton_type"]           = type;
     j["declinedAction"]      = declinedAction;
     j["msg"]                 = msg;
     j["skipTrigger"]         = skipTrigger;
     j["threadID"]            = threadID;
     j["intent"]              = IntentToString(intent);
-    j["isSexual"]            = isSexual.value_or(false);
+    j["isSexual"]            = isSexual.value_or(effectiveType == ThreadType::Sexual);
+    j["threadType"]          = ThreadTypeToString(effectiveType);
     j["mainActorNames"]      = mainActorNames;
     j["secondaryActorNames"] = secondaryActorNames;
     j["speaker"]             = speaker;
     return j;
 }
 
-// Convenience wrapper: reads intent/isSexual/actor-names from ThreadDataStore.
+// Convenience wrapper: reads intent/threadType/actor-names from ThreadDataStore.
 inline nlohmann::json BuildBaseEventJson(const std::string& type, const std::string& msg,
                                          int threadID, bool skipTrigger = false,
                                          const std::string& speaker = "") {
@@ -36,7 +42,7 @@ inline nlohmann::json BuildBaseEventJson(const std::string& type, const std::str
                               store.GetIntent(threadID), store.GetSexual(threadID),
                               store.GetFormattedMainActorNames(threadID),
                               store.GetFormattedSecondaryActorNames(threadID),
-                              speaker);
+                              speaker, store.GetThreadType(threadID));
 }
 
 }  // namespace OStimNet
@@ -97,15 +103,18 @@ inline std::string BuildContinueThread(int oldThreadID,
     const std::string oldNames    = ThreadDataStore::FormatActorNames(oldActors);
     const std::string joinedNames = ThreadDataStore::FormatActorNames(joinedActors);
 
+    const ThreadType newType = store.GetThreadType(newThreadID);
+    const std::string activityNoun = (newType == ThreadType::Dance) ? "dance" : "intimate encounter";
+
     std::string msg;
     if (!joinedNames.empty() && !oldNames.empty()) {
-        msg = joinedNames + " joined " + oldNames + " in the ongoing intimate encounter.";
+        msg = joinedNames + " joined " + oldNames + " in the ongoing " + activityNoun + ".";
     } else if (!joinedNames.empty()) {
-        msg = joinedNames + " joined the ongoing intimate encounter.";
+        msg = joinedNames + " joined the ongoing " + activityNoun + ".";
     } else if (!oldNames.empty()) {
-        msg = "Participants in " + oldNames + "'s intimate encounter shifted roles.";
+        msg = "Participants in " + oldNames + "'s " + activityNoun + " shifted roles.";
     } else {
-        msg = "Participants in the ongoing intimate encounter changed.";
+        msg = "Participants in the ongoing " + activityNoun + " changed.";
     }
 
     std::string speakerName = ThreadDataStore::GetActorDisplayName(speaker, "");
@@ -115,7 +124,7 @@ inline std::string BuildContinueThread(int oldThreadID,
                               store.GetIntent(newThreadID), store.GetSexual(newThreadID),
                               oldNames.empty() ? store.GetFormattedMainActorNames(newThreadID) : oldNames,
                               joinedNames.empty() ? store.GetFormattedSecondaryActorNames(newThreadID) : joinedNames,
-                              speakerName).dump();
+                              speakerName, newType).dump();
 }
 
 // --- ostimnet_scene_change --------------------------------------------------
@@ -217,10 +226,12 @@ inline std::string BuildStop(int threadID,
     if (msg.empty() && interrupted) {
         std::string names = ThreadDataStore::FormatActorNames(store.GetActorPtrs(threadID));
         if (names.empty()) names = "participants";
+        const std::string noun = (store.GetThreadType(threadID) == ThreadType::Dance)
+            ? "The dance involving " : "The intimate encounter involving ";
         if (interruptReason == "arrest") {
-            msg = "The intimate encounter involving " + names + " was abruptly cut short by crime and guard intervention.";
+            msg = noun + names + " was abruptly cut short by crime and guard intervention.";
         } else {
-            msg = "The intimate encounter involving " + names + " was abruptly interrupted by sudden combat and danger.";
+            msg = noun + names + " was abruptly interrupted by sudden combat and danger.";
         }
     }
     nlohmann::json j = BuildBaseEventJson("sex_stop", msg, threadID, Config::GetSingleton().IsMuted(), speakerName);
@@ -235,10 +246,12 @@ inline std::string BuildStopFromSnapshot(const EncounterStopSnapshot& snap,
     std::string msg = summaryMsg;
     if (msg.empty() && snap.interrupted) {
         std::string names = snap.actorNames.empty() ? "participants" : snap.actorNames;
+        const std::string noun = (snap.threadType == ThreadType::Dance)
+            ? "The dance involving " : "The intimate encounter involving ";
         if (snap.interruptReason == "arrest") {
-            msg = "The intimate encounter involving " + names + " was abruptly cut short by crime and guard intervention.";
+            msg = noun + names + " was abruptly cut short by crime and guard intervention.";
         } else {
-            msg = "The intimate encounter involving " + names + " was abruptly interrupted by sudden combat and danger.";
+            msg = noun + names + " was abruptly interrupted by sudden combat and danger.";
         }
     }
     nlohmann::json j = BuildBaseEventJson(
@@ -251,9 +264,26 @@ inline std::string BuildStopFromSnapshot(const EncounterStopSnapshot& snap,
         snap.isSexual,
         snap.mainActorNames,
         snap.secondaryActorNames,
-        snap.speakerName);
+        snap.speakerName,
+        snap.threadType);
     j["interrupted"]     = snap.interrupted;
     j["interruptReason"] = snap.interruptReason;
+    return j.dump();
+}
+
+// --- ostimnet_thread_escalated ----------------------------------------------
+inline std::string BuildThreadEscalated(int threadID,
+                                        ThreadType fromType,
+                                        RE::Actor* speaker = nullptr) {
+    auto& store = ThreadDataStore::GetSingleton();
+    const std::string actorNames = ThreadDataStore::FormatActorNames(store.GetActorPtrs(threadID));
+    const std::string fromLabel = (fromType == ThreadType::Dance) ? "dancing" : "affectionate closeness";
+    const std::string intentStr = IntentToString(store.GetIntent(threadID));
+    std::string msg = (!actorNames.empty() ? actorNames : "The participants") +
+        " escalated from " + fromLabel + " into a " + intentStr + " sexual encounter.";
+    const std::string speakerName = ThreadDataStore::GetActorDisplayName(speaker, "");
+    nlohmann::json j = BuildBaseEventJson("thread_escalated", msg, threadID, /*skipTrigger=*/true, speakerName);
+    j["escalatedFrom"] = ThreadTypeToString(fromType);
     return j.dump();
 }
 
@@ -269,7 +299,10 @@ inline std::string BuildSpectatorAdded(int threadID, RE::Actor* spectator, RE::A
     const std::string watchedName   = target
         ? ThreadDataStore::GetActorDisplayName(target, "")
         : ThreadDataStore::FormatActorNames(store.GetActorPtrs(threadID));
-    const std::string msg = spectatorName + " is now watching " + watchedName + " engage in an intimate encounter.";
+    const bool isDance = (store.GetThreadType(threadID) == ThreadType::Dance);
+    const std::string msg = isDance
+        ? (spectatorName + " is now watching " + watchedName + " dance.")
+        : (spectatorName + " is now watching " + watchedName + " engage in an intimate encounter.");
     nlohmann::json j = BuildBaseEventJson("spectator_added", msg, threadID, Config::GetSingleton().IsMuted(), spectatorName);
     if (spectator) j["spectatorFormID"] = spectator->GetFormID();
     return j.dump();
@@ -285,6 +318,9 @@ inline std::string BuildSpectatorFled(int threadID, RE::Actor* spectator) {
     std::string msg;
     if (threadID == -1) {
         msg = spectatorName + " was watching an intimate encounter but fled the scene.";
+    } else if (store.GetThreadType(threadID) == ThreadType::Dance) {
+        const std::string actorNames = ThreadDataStore::FormatActorNames(store.GetActorPtrs(threadID));
+        msg = spectatorName + " was watching " + actorNames + " dance and stepped away from the scene.";
     } else {
         const std::string actorNames = ThreadDataStore::FormatActorNames(store.GetActorPtrs(threadID));
         msg = spectatorName + " was watching " + actorNames + " having an intimate encounter but fled the scene.";

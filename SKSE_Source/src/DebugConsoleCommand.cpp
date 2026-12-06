@@ -719,7 +719,16 @@ std::string BuildEffectiveConfigJson() {
         { "externalScenesPlayerThread", cfg.ExternalScenesPlayerThread() },
         { "externalScenesNpcThreads", cfg.ExternalScenesNpcThreads() },
         { "enableBodyPartSizeCues", cfg.EnableBodyPartSizeCues() },
-        { "enableInternalClimaxPromptCue", cfg.EnableInternalClimaxPromptCue() }
+        { "enableInternalClimaxPromptCue", cfg.EnableInternalClimaxPromptCue() },
+        { "danceDuration", cfg.DanceDuration() },
+        { "danceNpcDurationSeconds", cfg.DanceNpcDurationSeconds() },
+        { "danceRequiredTags", cfg.DanceRequiredTags() },
+        { "danceExcludedTags", cfg.DanceExcludedTags() },
+        { "danceNoUndressing", cfg.DanceNoUndressing() },
+        { "danceRestrictNavigation", cfg.DanceRestrictNavigation() },
+        { "confirmStartDance", cfg.ConfirmStartDance() },
+        { "confirmChangeDance", cfg.ConfirmChangeDance() },
+        { "confirmEscalateToSex", cfg.ConfirmEscalateToSex() }
     };
 
     return root.dump(2) + "\n";
@@ -936,6 +945,7 @@ std::string BuildDiagnosticsText(const std::string& note,
         os << "\n[Thread " << t.threadID << "]\n";
         os << "  Phase:             " << ThreadPhaseToString(t.phase)
            << " | isOStimNet=" << (t.isOStimNet ? "true" : "false")
+           << " | type=" << ThreadTypeToString(t.threadType)
            << " | sexual=" << (t.sexual.has_value() ? (*t.sexual ? "true" : "false") : "unset")
            << " | intent=" << IntentToString(t.intent) << " (set=" << (t.intentHasBeenSet ? "true" : "false") << ")\n";
         os << "  Undressing:        " << (t.isUndressing ? "true" : "false")

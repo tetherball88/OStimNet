@@ -607,6 +607,7 @@ private:
         std::vector<std::pair<int, RE::Actor*>> threadActors;
 
         for (const auto& [tid, formIDs] : activeThreads) {
+            if (!ThreadRegistry::GetSingleton().IsSexual(tid)) continue;
             for (uint32_t fid : formIDs) {
                 ostimActorIDs.insert(fid);
                 if (auto* a = RE::TESForm::LookupByID<RE::Actor>(fid))

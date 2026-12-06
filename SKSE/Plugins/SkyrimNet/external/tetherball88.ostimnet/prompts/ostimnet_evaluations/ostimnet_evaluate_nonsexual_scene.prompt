@@ -1,8 +1,9 @@
+{% set _isDance = default(isDance, false) or activity == "dancing" -%}
 [system]
 ## Context
-A roleplaying AI has proposed a social interaction between {{ actorNames }}.
+A roleplaying AI has proposed {% if _isDance %}a dance{% else %}a social interaction{% if activity != "" %} ({{ activity }}){% endif %}{% endif %} involving {{ actorNames }}.
 {% if reason != "" %}Why the roleplaying AI decided to initiate this interaction with these participants: {{ reason }}{% endif %}
-You are the GameMaster AI. Evaluate whether both actors are willing to engage in this `{{ intent }}` interaction.
+You are the GameMaster AI. Evaluate whether the participants are willing to engage in this `{{ intent }}` {% if _isDance %}dance{% else %}interaction{% endif %}.
 
 ---
 
@@ -29,7 +30,7 @@ Evaluate whether {{responderName}}(**responder**) would engage{% if intent == "t
 If {{responderName}} is the player ({{ player.name }}), they have already consented (`"start": true`).
 
 {% if intent == "romantic" %}
-The interaction intent is `romantic` — a non-sexual but emotionally intimate approach: flirting, confessing feelings, courting, kissing, cuddling, or expressing affection.
+{% if _isDance %}The dance intent is `romantic` — a tender, affectionate partner dance with emotional warmth and closeness.{% else %}The interaction intent is `romantic` — a non-sexual but emotionally intimate approach: flirting, confessing feelings, courting, kissing, cuddling, or expressing affection.{% endif %}
 
 The {{responderName}} is willing if ALL hold:
 - No hostility, disgust, or strong discomfort toward the initiator
@@ -38,7 +39,7 @@ The {{responderName}} is willing if ALL hold:
 - "No reason to refuse" is not sufficient — some positive signal toward the initiator must be present
 
 {% elif intent == "lustful" %}
-The interaction intent is `lustful` — a physically charged, sensual non-sexual closeness (such as a heated kiss or sensual embrace) driven by physical attraction without emotional strings.
+{% if _isDance %}The dance intent is `lustful` — a sensual, seductive, or provocative dance charged with physical attraction (still dancing, not sex).{% else %}The interaction intent is `lustful` — a physically charged, sensual non-sexual closeness (such as a heated kiss or sensual embrace) driven by physical attraction without emotional strings.{% endif %}
 
 The {{responderName}} is willing if ALL hold:
 - No hostility or disgust toward the initiator; mild dislike is acceptable if clearly overridden by physical attraction
@@ -46,14 +47,15 @@ The {{responderName}} is willing if ALL hold:
 - No dealbreakers: exclusive emotional commitment to someone absent that the actor would not violate, or strong aversion to sensual contact from this person
 
 {% elif intent == "transactional" %}
-The interaction intent is `transactional` — non-sexual physical affection (such as a kiss, hug, or cuddle) given or received in exchange for coin, favors, leverage, or service, without expectation of emotional connection.
-- Roles: `mainActors` = service recipient(s) receiving the affection and providing the benefit; `secondaryActors` = service provider(s) delivering the affection in return for benefit.
+{% if _isDance %}The dance intent is `transactional` — a hired dance performance given or received in exchange for coin, tips, favors, or service, without expectation of emotional connection.
+- Roles: `mainActors` = patron(s) requesting/paying for the dance; `secondaryActors` = dancer(s) performing in return for benefit.{% else %}The interaction intent is `transactional` — non-sexual physical affection (such as a kiss, hug, or cuddle) given or received in exchange for coin, favors, leverage, or service, without expectation of emotional connection.
+- Roles: `mainActors` = service recipient(s) receiving the affection and providing the benefit; `secondaryActors` = service provider(s) delivering the affection in return for benefit.{% endif %}
 - Willingness check for {{responderName}}:
   - If {{responderName}} is the service provider: explicit or implicit material motivation such as coin, favor, leverage, or desperation; no strong moral aversion to the act; no active hostility that overrides the benefit
-  - If {{responderName}} is the service recipient: desire or demand for the physical attention and the means or willingness to provide the agreed benefit
+  - If {{responderName}} is the service recipient: desire or demand for the {% if _isDance %}performance{% else %}physical attention{% endif %} and the means or willingness to provide the agreed benefit
 
 {% elif intent == "platonic" %}
-The interaction intent is `platonic` — a friendly, social, or cooperative approach: conversation, companionship, or a non-romantic gesture.
+{% if _isDance %}The dance intent is `platonic` — a lively, friendly, celebratory, or tavern dance with no romantic or sensual undertones.{% else %}The interaction intent is `platonic` — a friendly, social, or cooperative approach: conversation, companionship, or a non-romantic gesture.{% endif %}
 
 The {{responderName}} is willing if ALL hold:
 - No active hostility or strong aversion toward the initiator

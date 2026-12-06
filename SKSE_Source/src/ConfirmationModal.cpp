@@ -73,9 +73,12 @@ namespace OStimNet {
             const std::string& positionsStr,
             const std::string& furnitureStr,
             const std::string& excludedNamesStr,
-            const std::string& intentStr) {
+            const std::string& intentStr,
+            const std::string& threadTypeStr) {
             ActionDisplayInfo info;
             const bool hasFurniture = !furnitureStr.empty() && furnitureStr != "floor" && furnitureStr != "none";
+            const bool isDance = (threadTypeStr == "dance");
+            const bool isCare  = (threadTypeStr == "care");
 
             if (actionType == "startnewsexposteval") {
                 info.title = "Participants Adjusted";
@@ -118,6 +121,44 @@ namespace OStimNet {
                 }
                 info.message += ".\nDo you accept this?";
                 AppendDetailLine(info.detailsText, "Activity", activityStr);
+                AppendDetailLine(info.detailsText, "Intent", intentStr);
+                return info;
+            }
+
+            if (actionType == "startdance") {
+                info.title = "Confirm Dance";
+                info.tone = UI::ModalTone::Success;
+                if (secondaryActorList.empty()) {
+                    info.message = mainActorList + " wants to start dancing solo.";
+                } else {
+                    info.message = mainActorList + " wants to dance with " + secondaryActorList + ".";
+                }
+                info.message += "\nDo you accept this?";
+                AppendDetailLine(info.detailsText, "Intent", intentStr);
+                return info;
+            }
+
+            if (actionType == "changedance") {
+                info.title = "Change Dance Move";
+                info.tone = UI::ModalTone::Default;
+                info.message = mainActorList + " wants to switch to a different dance move";
+                if (!secondaryActorList.empty()) {
+                    info.message += " with " + secondaryActorList;
+                }
+                info.message += ".";
+                return info;
+            }
+
+            if (actionType == "escalatetosex") {
+                info.title = "Escalate to Sexual Encounter";
+                info.tone = (intent == Intent::Aggressive) ? UI::ModalTone::Danger : UI::ModalTone::Warning;
+                const std::string fromLabel = isDance ? "dance" : (isCare ? "affectionate moment" : "scene");
+                if (secondaryActorList.empty()) {
+                    info.message = mainActorList + " wants to escalate the " + fromLabel + " into a solo sexual encounter.";
+                } else {
+                    info.message = mainActorList + " wants to escalate the " + fromLabel + " into a sexual encounter with " + secondaryActorList + ".";
+                }
+                info.message += "\nDo you want to escalate?";
                 AppendDetailLine(info.detailsText, "Intent", intentStr);
                 return info;
             }
@@ -183,9 +224,10 @@ namespace OStimNet {
             }
 
             if (actionType == "stopsex") {
-                info.title = "End Intimate Scene";
+                info.title = isDance ? "End Dance" : (isCare ? "End Affectionate Scene" : "End Intimate Scene");
                 info.tone = UI::ModalTone::Warning;
-                info.message = mainActorList + " wants to end the ongoing sexual encounter";
+                const std::string noun = isDance ? "ongoing dance" : (isCare ? "affectionate scene" : "ongoing sexual encounter");
+                info.message = mainActorList + " wants to end the " + noun;
                 if (!secondaryActorList.empty()) {
                     info.message += " with " + secondaryActorList;
                 }
@@ -211,16 +253,20 @@ namespace OStimNet {
             const std::string& actionType,
             const std::string& mainActorList,
             const std::string& secondaryActorList,
-            const std::string& activity) {
+            const std::string& activity,
+            const std::string& threadTypeStr) {
             auto* playerActor = RE::PlayerCharacter::GetSingleton();
             std::string player = playerActor ? playerActor->GetDisplayFullName() : "the player";
             std::string withSecondary = secondaryActorList.empty() ? "" : (" with " + secondaryActorList);
+            const bool isDance = (threadTypeStr == "dance");
+            const bool isCare  = (threadTypeStr == "care");
 
             if (actionType == "stopsex") {
-                return mainActorList + " wanted to stop the sexual activity, but " + player + " refused to end it.";
+                const std::string noun = isDance ? "dance" : (isCare ? "affectionate scene" : "sexual activity");
+                return mainActorList + " wanted to stop the " + noun + ", but " + player + " refused to end it.";
             }
             if (actionType == "changesexscenepace") {
-                return mainActorList + " wanted to change the pace of sexual activity" + withSecondary +
+                return mainActorList + " wanted to change the pace of the sexual activity" + withSecondary +
                        ", but " + player + " refused the change.";
             }
             if (actionType == "joinongoingsex") {
@@ -239,9 +285,23 @@ namespace OStimNet {
                 return mainActorList + " wanted to change the sexual intent" + withSecondary + ", but " + player +
                        " refused.";
             }
+            if (actionType == "changedance") {
+                return mainActorList + " wanted to switch to a different dance move" + withSecondary + ", but " + player +
+                       " refused.";
+            }
             if (actionType == "startcarescene") {
                 return mainActorList + " attempted " + activity + withSecondary + ", " + player +
                        " did not go through with it.";
+            }
+            if (actionType == "startdance") {
+                if (secondaryActorList.empty()) {
+                    return mainActorList + " wanted to dance, but " + player + " declined.";
+                }
+                return mainActorList + " wanted to dance" + withSecondary + ", but " + player + " declined.";
+            }
+            if (actionType == "escalatetosex") {
+                const std::string fromLabel = isDance ? "dance" : (isCare ? "affectionate moment" : "scene");
+                return mainActorList + " tried to escalate the " + fromLabel + " into sex" + withSecondary + ", but " + player + " declined.";
             }
             if (secondaryActorList.empty()) {
                 return mainActorList + " wanted to start a solo sexual encounter, but " + player + " declined.";
@@ -348,6 +408,7 @@ namespace OStimNet {
 
         std::string intentStr;
         bool isSexual = false;
+        std::string threadTypeStr;
         std::string activityStr;
         std::string positionsStr;
         std::string furnitureStr;
@@ -359,8 +420,15 @@ namespace OStimNet {
                 if (j.contains("intent") && j["intent"].is_string()) {
                     intentStr = j["intent"].get<std::string>();
                 }
-                if (j.contains("isSexual") && j["isSexual"].is_boolean()) {
-                    isSexual = j["isSexual"].get<bool>();
+                if (j.contains("isSexual")) {
+                    if (j["isSexual"].is_boolean()) {
+                        isSexual = j["isSexual"].get<bool>();
+                    } else if (j["isSexual"].is_number_integer()) {
+                        isSexual = (j["isSexual"].get<int>() != 0);
+                    }
+                }
+                if (j.contains("threadType") && j["threadType"].is_string()) {
+                    threadTypeStr = ToLowerCopy(j["threadType"].get<std::string>());
                 }
                 if (j.contains("activity") && j["activity"].is_string()) {
                     activityStr = j["activity"].get<std::string>();
@@ -390,7 +458,9 @@ namespace OStimNet {
                     }
                 }
                 if (!isSexual &&
-                    (actionTypeLower == "startnewsexpreeval" || actionTypeLower == "startnewsexposteval")) {
+                    (actionTypeLower == "startnewsexpreeval" ||
+                     actionTypeLower == "startnewsexposteval" ||
+                     actionTypeLower == "escalatetosex")) {
                     isSexual = true;
                 }
             }
@@ -439,11 +509,18 @@ namespace OStimNet {
                 threadId = ThreadDataStore::GetSingleton().GetActorThreadID(secondaryActors[0]->GetFormID());
             }
             associatedThreadId = threadId;
+            if (threadTypeStr.empty() && threadId != -1) {
+                const ThreadType liveType = ThreadDataStore::GetSingleton().GetThreadType(threadId);
+                if (liveType != ThreadType::Unset) {
+                    threadTypeStr = ThreadTypeToString(liveType);
+                }
+            }
 
             const bool showWhenNoPlayer =
                 Config::GetSingleton().ShowConfirmationModalWithNoPlayer() &&
                 (actionTypeLower == "startnewsexpreeval" || actionTypeLower == "startnewsexposteval" ||
-                 actionTypeLower == "startcarescene" || actionTypeLower == "startnewsexafterscan");
+                 actionTypeLower == "startcarescene" || actionTypeLower == "startdance" ||
+                 actionTypeLower == "startnewsexafterscan");
 
             RE::Actor* player = RE::PlayerCharacter::GetSingleton();
             bool hasPlayer = (threadId == 0);
@@ -493,6 +570,12 @@ namespace OStimNet {
                 confirmEnabled = Config::GetSingleton().ConfirmStopSex();
             } else if (actionTypeLower == "startcarescene") {
                 confirmEnabled = Config::GetSingleton().ConfirmStartCareScene();
+            } else if (actionTypeLower == "startdance") {
+                confirmEnabled = Config::GetSingleton().ConfirmStartDance();
+            } else if (actionTypeLower == "changedance") {
+                confirmEnabled = Config::GetSingleton().ConfirmChangeDance();
+            } else if (actionTypeLower == "escalatetosex") {
+                confirmEnabled = Config::GetSingleton().ConfirmEscalateToSex();
             }
 
             if (!confirmEnabled) {
@@ -519,7 +602,8 @@ namespace OStimNet {
             positionsStr,
             furnitureStr,
             excludedNamesStr,
-            intentStr);
+            intentStr,
+            threadTypeStr);
 
         UI::ModalRequest req;
         req.modalType = "generic";
@@ -528,7 +612,8 @@ namespace OStimNet {
             actionTypeLower != "startnewsexpreeval" &&
             actionTypeLower != "startnewsexposteval" &&
             actionTypeLower != "startnewsexafterscan" &&
-            actionTypeLower != "startcarescene") {
+            actionTypeLower != "startcarescene" &&
+            actionTypeLower != "startdance") {
             req.associatedThreadId = associatedThreadId;
         }
         req.subtitle = secondaryActorList.empty()
@@ -585,6 +670,7 @@ namespace OStimNet {
              actionTypeLower,
              intent,
              isSexual,
+             threadTypeStr,
              activityStr,
              mainActorList,
              secondaryActorList,
@@ -621,7 +707,8 @@ namespace OStimNet {
                         actionTypeLower,
                         mainActorList,
                         secondaryActorList,
-                        activityStr);
+                        activityStr,
+                        threadTypeStr);
 
                     UI::AddEpochTask(expectedEpoch, [declineMsg, originatorFormID]() {
                         auto* innerVm = RE::BSScript::Internal::VirtualMachine::GetSingleton();

@@ -1,0 +1,25 @@
+customCategory: TTON_CategoryManage
+name: ChangeDance
+description: "{{render_template(\"ostimnet_actions/ostimnet_action_change_dance\")}}"
+questEditorId: TTON_MainController
+scriptName: TTON_Actions
+executionFunctionName: ChangeDanceActionExecute
+parameterMapping:
+  - type: speaker
+    name: akActor
+    description: Speaker Actor parameter (triggering entity)
+  - type: dynamic
+    name: initiator
+    description: Actor's display name who initiated or requested changing the dance move.
+    useNearbyActors: false
+  - type: dynamic
+    name: reasoning
+    description: Describe the new dance move, routine, or style being initiated or agreed to in 1 short sentence.
+enabled: true
+eligibilityRules:
+  - conditions:
+      - decoratorName: is_change_dance_available
+        arguments:
+          - currentActor
+        comparisonOperator: ==
+        expectedValue: "available"

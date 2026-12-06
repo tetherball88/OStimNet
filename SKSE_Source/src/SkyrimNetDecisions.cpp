@@ -1147,10 +1147,13 @@ bool EvaluateNonSexualScene(
 
     nlohmann::json participantsList = nlohmann::json::array();
     for (size_t i = 0; i < parties.size(); ++i) {
-        std::string partnerName = "the other participant";
-        if (parties.size() == 2) {
-            partnerName = parties[1 - i].name;
+        std::vector<std::string> otherNames;
+        for (size_t j = 0; j < parties.size(); ++j) {
+            if (j != i) otherNames.push_back(parties[j].name);
         }
+        std::string partnerName = otherNames.empty()
+            ? "the other participant"
+            : OStimNet::FormatActorList(otherNames);
         nlohmann::json pObj;
         pObj["key"]         = parties[i].key;
         pObj["uuid"]        = parties[i].uuid;
@@ -1167,6 +1170,7 @@ bool EvaluateNonSexualScene(
     baseCtx["actorNames"]       = OStimNet::FormatActorList(actorNameVec);
     baseCtx["initiatorName"]    = initiatorName;
     baseCtx["activity"]         = activity;
+    baseCtx["isDance"]          = (activity == "dancing");
     baseCtx["intent"]           = intent;
     baseCtx["reason"]           = reason;
     baseCtx["step"]             = 1;
@@ -1449,6 +1453,7 @@ bool EvaluateJoinOngoingSex(
     ctx["joiner"]            = joinerUUID;
     ctx["joinerName"]        = joinerName;
     ctx["currentIntent"]     = currentIntent;
+    ctx["threadType"]        = ThreadTypeToString(store.GetThreadType(threadID));
     ctx["sceneDescription"]  = OStimNet::GetSceneDescription(static_cast<uint32_t>(threadID));
     ctx["roleCombinations"]  = std::move(roleCombinationsJson);
     ctx["threadID"]          = threadID;

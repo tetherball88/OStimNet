@@ -5,6 +5,7 @@
 #include <map>
 #include <string>
 #include <vector>
+#include "ThreadRegistry.h"
 
 namespace OStimNet::SkyrimNetDecisions {
 
