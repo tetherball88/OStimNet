@@ -3,7 +3,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 # Set your project name. This will be the name of your SKSE .dll file.
-project(OStimNet VERSION 2.10.1 LANGUAGES CXX)
+project(OStimNet VERSION 2.10.2 LANGUAGES CXX)
 
 # #
 # YOU DO NOT NEED TO EDIT ANYTHING BELOW HERE
@@ -23,6 +23,9 @@ if(NOT DEFINED ENV{COMMONLIB_SSE_FOLDER})
 endif()
 
 set(CommonLibPath "$ENV{COMMONLIB_SSE_FOLDER}")
+if(EXISTS "${CommonLibPath}/COPYING.txt" OR EXISTS "${CommonLibPath}/COPYING")
+    message(FATAL_ERROR "Refusing to link GPL CommonLib at '${CommonLibPath}'. Use MIT FatelessAI/CommonLibVR.")
+endif()
 set(CommonLibName "CommonLibSSE")
 
 set(BUILD_TESTS       OFF CACHE BOOL "" FORCE)

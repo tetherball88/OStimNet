@@ -1,5 +1,18 @@
 # Changelog
 
+## v2.10.2
+
+### Changed
+
+- **SKSE Runtime & Compatibility** — Rebuilt `OStimNet.dll` against MIT-licensed `FatelessAI/CommonLibVR` with Address Library v5 support (covering Skyrim SE `1.5.97`, AE `1.6.x` / `1.7.x`, and VR).
+- **Scene Metadata Update** — Updated `OStimNetMetaData.json`.
+
+### Fixed
+
+- **Undressing Guards for External Starts & Dominant/Aggressive Intents** — Stopped OStimNet from forcing its opening undressing sequence on externally started OStim threads, respected player/NPC undressing settings on new thread start, and disallowed opening undressing sequences when the scene intent is dominant or aggressive across pre-start evaluations, location scans, thread tracking, and prompts.
+
+---
+
 ## v2.10.1
 
 ### Fixed

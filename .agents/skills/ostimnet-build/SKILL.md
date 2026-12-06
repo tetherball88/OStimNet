@@ -31,7 +31,7 @@ Use `-Preset debug` to build the Debug configuration (`SKSE_Source/build/debug/D
 ### Underlying Toolchain Paths (Reference Only)
 - **CMake binary:** `C:\Program Files\Microsoft Visual Studio\2022\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe`
 - **Required env vars:**
-  - `COMMONLIB_SSE_FOLDER = E:/Skyrim/development/mods/_Sources/CommonLibSSE-NG`
+  - `COMMONLIB_SSE_FOLDER = E:/Skyrim/development/mods/_Sources/CommonLibVR`
   - `VCPKG_ROOT = C:\Program Files\Microsoft Visual Studio\2022\Community\VC\vcpkg`
 - **Build outputs:**
   - Plugin DLL (`release` preset): `SKSE_Source/build/release/Release/OStimNet.dll` (copied post-build to `SKSE/Plugins/OStimNet.dll`)
