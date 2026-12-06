@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.10.3
+
+### Fixed
+
+- **Skyrim SE 1.7.99 / 1.7.104 Startup Crash** — Fixed an immediate crash before the main menu on Skyrim 1.7.99+ / 1.7.104 (`OStimNet.dll` write access violation during `LocationScanService::Register()`) caused by `RE::PlayerCharacter::AsBGSActorCellEventSource()` resolving the pre-1.7.99 offset (`+0x2D8`, now the `BSSystemEvent` sink) instead of the shifted `BGSActorCellEvent` source at `+0x2E0`.
+
+---
+
 ## v2.10.2
 
 ### Changed
