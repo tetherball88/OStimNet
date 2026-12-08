@@ -1,31 +1,42 @@
-customCategory: TTON_CategoryManage
+version: 2
 name: InviteToYourSex
-description: "{{render_template(\"ostimnet_actions/ostimnet_action_invite_to_your_sex\")}}"
+label: invite to sex
+category: intimacy
+risk: high
+focusWhen: true
+summary: Invite one or more outside bystanders to join your ongoing sexual scene.
+description: >-
+  Commit ONLY when the speaker explicitly invites one or more outside people (NOT already participating in the current scene) to join their ongoing sexual scene as active sexual participants right now in this beat.
+  Exclude inviting someone merely to watch/spectate, refusals or telling bystanders to leave, teasing hypotheticals, future invitations, or addressing people who are already in the scene.
+  Leave optional invitee slots unset unless multiple outside people are actively being invited.
 questEditorId: TTON_MainController
 scriptName: TTON_Actions
 executionFunctionName: InviteToYourSexExecute
+enabled: true
 parameterMapping:
   - type: speaker
     name: akActor
     description: Speaker Actor parameter (triggering entity)
   - type: dynamic
     name: participant1
-    description: First outside person to invite (required; must NOT already be in the ongoing sex scene)
-    useNearbyActors: false
+    slot: invitee
+    kind: actor
+    choicesFrom: ostimnet_available_partner_choices(npc.UUID)
+    description: First outside person being invited to join as an active participant.
   - type: dynamic
     name: participant2
-    description: Second outside person to invite (optional; omit unless inviting 2+ new people; must NOT already be in the scene)
-    useNearbyActors: false
+    slot: second_invitee
+    kind: actor
+    choicesFrom: ostimnet_available_partner_choices(npc.UUID)
+    description: Second outside person being invited. Leave unset unless inviting 2 or more new people.
     optional: true
   - type: dynamic
     name: participant3
-    description: Third outside person to invite (optional; omit unless inviting 3 new people; must NOT already be in the scene)
-    useNearbyActors: false
+    slot: third_invitee
+    kind: actor
+    choicesFrom: ostimnet_available_partner_choices(npc.UUID)
+    description: Third outside person being invited. Leave unset unless inviting 3 new people.
     optional: true
-  - type: dynamic
-    name: reasoning
-    description: Explain why you selected parameters. 1-2 short sentences.
-enabled: true
 eligibilityRules:
   - conditions:
       - decoratorName: is_invite_to_your_sex_available

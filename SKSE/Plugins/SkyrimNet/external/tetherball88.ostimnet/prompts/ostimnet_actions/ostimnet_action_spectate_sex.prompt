@@ -1,6 +1,0 @@
-{% set speakingNpc = decnpc(npc.UUID) %}
-
-{% set nearbyNPCsJson = get_nearby_actors_in_ostim(npc.UUID) %}
-{% set ostimPotentialParticipantsString = nearbyNPCsJson.actorsNameString %}
-
-{{speakingNpc.name}} decides to SPECTATE an ongoing sex or dance scene. Use when {{speakingNpc.name}} wants to watch/observe others having sex or dancing from close distance, NOT to join as a participant (use JoinOngoingSex). Possible targets: {{ostimPotentialParticipantsString}}. Select target based on {{speakingNpc.name}}'s relationships and likes/dislikes

@@ -1,17 +1,29 @@
+version: 2
 name: SpectatorOfSex
-description: "{{render_template(\"ostimnet_actions/ostimnet_action_spectate_sex\")}}"
+label: watch intimate scene
+category: intimacy
+risk: medium
+group: ostimnet_start_scene
+exclusive: true
+summary: Move closer to watch an ongoing nearby sex or dance scene as a spectator.
+description: >-
+  Commit ONLY when the speaker chooses to stay, turn toward, or move closer to actively watch/spectate an ongoing nearby sex or dance scene right now in this beat without joining as a participant.
+  Exclude glancing away, ignoring the scene, leaving/fleeing in discomfort, or stepping in as an active sexual participant (use join ongoing sex).
 questEditorId: TTON_MainController
 scriptName: TTON_Actions
 executionFunctionName: SpectatorOfSexActionExecute
+enabled: true
 parameterMapping:
   - type: speaker
     name: akActor
     description: Speaker Actor parameter (triggering entity)
   - type: dynamic
     name: target
-    description: Person in sex scene to watch (spectate)
-    useNearbyActors: false
-enabled: true
+    slot: target
+    kind: actor
+    choicesFrom: ostimnet_spectatable_scene_actor_choices(npc.UUID)
+    infer: true
+    description: Participant in the ongoing sex or dance scene whom the speaker focuses on watching.
 eligibilityRules:
   - conditions:
       - decoratorName: is_spectate_sex_available

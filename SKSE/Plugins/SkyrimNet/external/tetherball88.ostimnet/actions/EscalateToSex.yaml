@@ -1,20 +1,33 @@
-customCategory: TTON_CategoryManage
+version: 2
 name: EscalateToSex
-description: "{{render_template(\"ostimnet_actions/ostimnet_action_escalate_to_sex\")}}"
+label: escalate to sex
+category: intimacy
+risk: high
+focusWhen: true
+group: ostimnet_manage_scene
+exclusive: true
+summary: >-
+  {% set _tt = ostimnet_actor_thread_type(npc.UUID) -%}
+  Escalate the ongoing {% if _tt == "dance" %}dance{% else %}embrace{% endif %} directly into a sexual encounter right now.
+description: >-
+  {% set _curScene = ostimnet_actor_scene(npc.UUID).scene %}{% set _tt = ostimnet_actor_thread_type(npc.UUID) -%}
+  Commit ONLY when the speaker or their partner explicitly initiates, proposes, or agrees to escalate the current {% if _tt == "dance" %}dance{% else %}affectionate embrace/kiss{% endif %} directly into sex right now in this beat.
+  Exclude continuing the {% if _tt == "dance" %}dance{% else %}embrace{% endif %}, playful flirting or teasing without immediate escalation, future plans ("later tonight"), unmet prerequisites, changing dances (use change dance), or stopping (use end intimate scene).{% if _curScene and _curScene.description != "" %} Current animation: {{ _curScene.description }}{% endif %}
 questEditorId: TTON_MainController
 scriptName: TTON_Actions
 executionFunctionName: EscalateToSexExecute
+enabled: true
 parameterMapping:
   - type: speaker
     name: akActor
     description: Speaker Actor parameter (triggering entity)
   - type: dynamic
     name: intent
-    description: Desired sexual intent — romantic|lustful|transactional|dom|aggressive.
-  - type: dynamic
-    name: reasoning
-    description: Short 1-2 sentence description of how the ongoing dance or affectionate moment is escalating into sex and what sexual act/position is being initiated.
-enabled: true
+    slot: intent
+    kind: choice
+    choicesFrom: ostimnet_available_sexual_intent_choices(npc.UUID)
+    infer: true
+    description: Desired sexual dynamic for the escalated encounter.
 eligibilityRules:
   - conditions:
       - decoratorName: is_escalate_to_sex_available

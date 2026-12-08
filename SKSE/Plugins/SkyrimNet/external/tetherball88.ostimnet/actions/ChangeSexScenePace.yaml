@@ -1,17 +1,30 @@
+version: 2
 name: ChangeSexScenePace
-description: "{{render_template(\"ostimnet_actions/ostimnet_action_change_sex_scene_pace\")}}"
+label: change scene pace
+category: intimacy
+risk: normal
+focusWhen: true
+group: ostimnet_manage_scene
+exclusive: true
+summary: Speed up or slow down the ongoing sexual scene while staying in the same pose.
+description: >-
+  Commit ONLY when the speaker explicitly requests, directs, or agrees to speed up or slow down the pace/intensity right now while staying in the EXACT same position and sexual act.
+  NEVER pick this if the exchange introduces a different position, sexual act, body orientation, or physical contact compared to the current animation (use change sex position instead, even if pace is also mentioned).
+  Exclude moans, praise, or dirty talk that do not ask for or enact a clear speed change, as well as future or conditional remarks.
 questEditorId: TTON_MainController
 scriptName: TTON_Actions
 executionFunctionName: ChangeSexScenePaceActionExecute
+enabled: true
 parameterMapping:
   - type: speaker
     name: akActor
     description: Speaker Actor parameter (triggering entity)
   - type: dynamic
     name: speed
-    description: increase|decrease
-customCategory: TTON_CategoryManage
-enabled: true
+    slot: speed
+    kind: choice
+    choicesFrom: ostimnet_sex_pace_choices(npc.UUID)
+    description: Direction to adjust animation pace (faster or slower).
 eligibilityRules:
   - conditions:
       - decoratorName: is_sex_scene_pace_change_available

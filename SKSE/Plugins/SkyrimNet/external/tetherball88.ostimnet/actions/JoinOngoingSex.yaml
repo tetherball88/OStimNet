@@ -1,24 +1,35 @@
-customCategory: TTON_CategoryStart
+version: 2
 name: JoinOngoingSex
-description: "{{render_template(\"ostimnet_actions/ostimnet_action_join_ongoing_sex\")}}"
+label: join ongoing sex
+category: intimacy
+risk: high
+group: ostimnet_start_scene
+exclusive: true
+summary: Join an ongoing nearby sexual scene as an active participant right now.
+description: >-
+  Commit ONLY when the speaker explicitly decides, agrees, or moves to join someone else's already-active sexual scene as an active sexual participant right now in this beat.
+  Exclude merely watching or spectating without joining (use watch intimate scene), commenting from a distance, refusing an invitation, unmet prerequisites, future plans, or starting a separate new sexual encounter (use start sex).
 questEditorId: TTON_MainController
 scriptName: TTON_Actions
 executionFunctionName: JoinOngoingSexActionExecute
+enabled: true
 parameterMapping:
   - type: speaker
     name: akActor
     description: Speaker Actor parameter (triggering entity)
   - type: dynamic
     name: participant1
-    description: Person in ongoing sexual scene to interact with
-    useNearbyActors: false
+    slot: target
+    kind: actor
+    choicesFrom: ostimnet_joinable_sex_actor_choices(npc.UUID)
+    description: Participant currently in the ongoing sexual scene that the speaker is joining.
   - type: dynamic
     name: intent
-    description: romantic|lustful|transactional|dom|aggressive
-  - type: dynamic
-    name: reasoning
-    description: Explain why you selected parameters. 1-2 short sentences.
-enabled: true
+    slot: intent
+    kind: choice
+    choicesFrom: ostimnet_available_sexual_intent_choices(npc.UUID)
+    infer: true
+    description: Sexual dynamic with which the speaker is joining the scene.
 eligibilityRules:
   - conditions:
       - decoratorName: get_global_value

@@ -1,24 +1,39 @@
-customCategory: TTON_CategoryManage
+version: 2
 name: ChangeDance
-description: "{{render_template(\"ostimnet_actions/ostimnet_action_change_dance\")}}"
+label: change dance
+category: expression
+risk: normal
+focusWhen: true
+group: ostimnet_manage_scene
+exclusive: true
+summary: Switch the ongoing dance to a different style, rhythm, or move right now.
+description: >-
+  {% set _curScene = ostimnet_actor_scene(npc.UUID).scene -%}
+  Commit ONLY when the speaker or their dance partner initiates, requests, accepts, or adjusts to a different dance style, rhythm, tempo, or move right now in this beat (including switching dances to match changing music).
+  Exclude continuing the same dance, generic verbal banter without a style/move change, future plans, escalating into sex (use escalate to sex), or stopping the dance (use end intimate scene).{% if _curScene and _curScene.description != "" %} Current animation: {{ _curScene.description }}{% endif %}
 questEditorId: TTON_MainController
 scriptName: TTON_Actions
 executionFunctionName: ChangeDanceActionExecute
+enabled: true
 parameterMapping:
   - type: speaker
     name: akActor
     description: Speaker Actor parameter (triggering entity)
   - type: dynamic
     name: initiator
-    description: Actor's display name who initiated or requested changing the dance.
-    useNearbyActors: false
-  - type: dynamic
-    name: reasoning
-    description: Describe the new dance style, rhythm, or move being initiated or agreed to in 1 short sentence.
+    slot: initiator
+    kind: actor
+    choicesFrom: ostimnet_thread_actor_choices(npc.UUID)
+    infer: true
+    description: Participant who initiated or requested changing the dance move.
   - type: dynamic
     name: danceType
-    description: New dance style chosen from the available dance styles listed in the description.
-enabled: true
+    slot: dance_type
+    kind: choice
+    choicesFrom: ostimnet_switchable_dance_type_choices(npc.UUID)
+    infer: true
+    default: ""
+    description: Specific dance style to switch to.
 eligibilityRules:
   - conditions:
       - decoratorName: is_change_dance_available
