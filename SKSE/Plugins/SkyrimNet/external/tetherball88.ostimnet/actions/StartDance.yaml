@@ -1,32 +1,57 @@
-customCategory: TTON_CategoryStart
+version: 2
 name: StartDance
-description: "{{render_template(\"ostimnet_actions/ostimnet_action_start_dance\")}}"
+label: start dancing
+category: expression
+risk: medium
+group: ostimnet_start_scene
+exclusive: true
+summary: Begin dancing solo or with a single partner right now.
+description: >-
+  Commit ONLY when the speaker explicitly starts, proposes, or agrees to begin dancing right now in this beat (solo or with a single active dance partner).
+  Exclude talking about dancing later, hypotheticals, unmet prerequisites (such as demanding payment first before performing), or declining an offer to dance.
+  Do NOT pick this for sex (use start sex) or hugs/kisses (use hug or kiss).
+  Leave the partner slot unset for a solo dance; NEVER select audience members or bystanders who are only watching.
 questEditorId: TTON_MainController
 scriptName: TTON_Actions
 executionFunctionName: StartDanceActionExecute
+enabled: true
 parameterMapping:
   - type: speaker
     name: akActor
     description: Speaker Actor parameter (triggering entity)
   - type: dynamic
     name: participant1
-    description: Display name of the dance partner, exactly as listed under available partners. Leave empty for a solo dance.
-    useNearbyActors: false
+    slot: partner
+    kind: actor
+    choicesFrom: ostimnet_available_partner_choices(npc.UUID)
+    description: Single dance partner for a partner/ballroom dance. Leave unset for a solo dance.
     optional: true
   - type: dynamic
     name: intent
-    description: platonic|romantic|lustful|transactional
+    slot: intent
+    kind: choice
+    infer: true
+    choices:
+      platonic: Lively, celebratory, tavern, or friendly dancing with no romantic or sensual undertones
+      romantic: Tender, graceful, affectionate partner or solo dancing
+      lustful: Seductive, provocative, or sensual dancing driven by physical attraction
+      transactional: Hired or paid dance performance in exchange for coin, tips, or favors
+    description: Style and mood of the dance.
   - type: dynamic
     name: initiator
-    description: Actor's display name who initiated or requested the dance.
-    useNearbyActors: false
-  - type: dynamic
-    name: reasoning
-    description: Short 1-2 sentence description of the style/mood of dance and why these participants are dancing.
+    slot: initiator
+    kind: actor
+    choicesFrom: ostimnet_available_partner_or_self_choices(npc.UUID)
+    infer: true
+    description: Actor who initiated or requested the dance.
   - type: dynamic
     name: danceType
-    description: Dance style chosen from the available dance styles listed in the description.
-enabled: true
+    slot: dance_type
+    kind: choice
+    choicesFrom: ostimnet_available_dance_type_choices(npc.UUID)
+    infer: true
+    default: ""
+    description: Specific dance style to perform.
 eligibilityRules:
   - conditions:
       - decoratorName: is_start_dance_available

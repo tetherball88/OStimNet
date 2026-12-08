@@ -1,20 +1,31 @@
-customCategory: TTON_CategoryManage
+version: 2
 name: PulloutDecision
-description: "{{render_template(\"ostimnet_actions/ostimnet_action_pullout_decision\")}}"
+label: pullout preference
+category: intimacy
+risk: normal
+focusWhen: true
+summary: Express whether your partner should pull out or may finish inside before climax.
+description: >-
+  {% set speakingNpc = decnpc(npc.UUID) %}{% set ostimNetSettings = ostimnet_settings(player.UUID) -%}
+  Commit ONLY when the speaker clearly expresses, requests, or decides right now whether their partner should pull out before climaxing, is permitted/invited to finish inside, or that the speaker does not care either way.
+  Exclude generic moans, praise, or dirty talk that do not communicate a clear preference about pulling out versus finishing inside, as well as hypotheticals about other times.{% if ostimNetSettings.internalClimaxPromptCue and speakingNpc.isFemale %}{% set fertilityRank = -1 %}{% if is_plugin_loaded("Fertility Mode.esm") %}{% set fertilityRank = get_faction_rank(speakingNpc.UUID, "ImmersiveEffectsFaction") %}{% endif %}{% set bfRank = -1 %}{% if is_plugin_loaded("BeeingFemale.esm") %}{% set bfRank = get_faction_rank(speakingNpc.UUID, "_BF_ParentFaction") %}{% endif %} Conception awareness: {% if fertilityRank == 118 or bfRank == 1 %}High chance of pregnancy (peak fertile days).{% else if fertilityRank == 117 %}Rising chance of pregnancy (fertile days approaching).{% else if fertilityRank == 116 or fertilityRank == 119 or bfRank == 0 or bfRank == 2 or bfRank == 3 %}Safe days (cannot get pregnant).{% else if (fertilityRank >= 1 and fertilityRank <= 100) or (bfRank >= 4 and bfRank <= 6) %}Already pregnant (cannot get pregnant again).{% else if (fertilityRank >= 101 and fertilityRank <= 115) or bfRank == 8 %}Recovering after birth (safe).{% else if fertilityRank == 120 or bfRank == 7 %}In labor (safe).{% else %}Sex and finishing inside can lead to pregnancy.{% endif %}{% endif %}
 questEditorId: TTON_MainController
 scriptName: TTON_Actions
 executionFunctionName: PulloutDecisionExecute
+enabled: true
 parameterMapping:
   - type: speaker
     name: akActor
     description: Speaker Actor parameter (triggering entity)
   - type: dynamic
     name: decision
-    description: "Pullout decision. Must be one of: 'request_pullout', 'allow_finish_inside', 'doesnt_care'."
-  - type: dynamic
-    name: reasoning
-    description: Explain why you chose this pullout decision based on character personality, relationship, and desires.
-enabled: true
+    slot: decision
+    kind: choice
+    choices:
+      request_pullout: Wants, asks, or pleads with the partner to pull out before finishing
+      allow_finish_inside: Wants, invites, or permits the partner to finish inside
+      doesnt_care: Explicitly indifferent to whether the partner pulls out or finishes inside
+    description: Speaker's preference regarding pulling out versus finishing inside.
 eligibilityRules:
   - conditions:
       - decoratorName: is_pullout_decision_available

@@ -1,37 +1,52 @@
-customCategory: TTON_CategoryStart
+version: 2
 name: StartNewSex
-description: "{{render_template(\"ostimnet_actions/ostimnet_action_start_new_sex\")}}"
+label: start sex
+category: intimacy
+risk: high
+group: ostimnet_start_scene
+exclusive: true
+summary: Begin a new sexual encounter with chosen partner(s) or solo right now.
+description: >-
+  Commit ONLY when the speaker explicitly initiates, agrees to, or immediately begins a NEW sexual encounter (intercourse, oral, foreplay, or solo masturbation) right now in this beat.
+  Exclude threats, ultimatums, unmet prerequisites (such as demanding payment or going to another room first before starting), future plans ("later tonight"), hypotheticals, or flirting that has not yet crossed into immediate sexual action.
+  Do NOT pick this for non-sexual hugs/kisses (use hug or kiss), dancing (use start dancing), or joining an already-active sexual scene (use join ongoing sex).
+  Leave all partner slots empty only for solo/masturbation scenes; select only active willing/involved sexual participants — NEVER select bystanders, watchers, or the speaker themselves.
 questEditorId: TTON_MainController
 scriptName: TTON_Actions
 executionFunctionName: StartSexActionExecute
+enabled: true
 parameterMapping:
   - type: speaker
     name: akActor
     description: Speaker Actor parameter (triggering entity)
   - type: dynamic
     name: participant1
-    description: Display name of the primary partner, exactly as listed under available partners. Leave empty only for solo/masturbation scenes.
-    useNearbyActors: false
+    slot: partner
+    kind: actor
+    choicesFrom: ostimnet_available_partner_choices(npc.UUID)
+    description: Primary sexual partner actively participating in the new encounter. Leave unset only for solo/masturbation scenes.
     optional: true
   - type: dynamic
     name: participant2
-    description: Display name of an additional participant for group sex. Only include if the scene explicitly involves more than 2 people.
-    useNearbyActors: false
+    slot: second_partner
+    kind: actor
+    choicesFrom: ostimnet_available_partner_choices(npc.UUID)
+    description: Second sexual partner for a 3+ person group encounter. Leave unset for solo or 2-person scenes.
     optional: true
   - type: dynamic
     name: participant3
-    description: Display name of an additional participant for group sex. Only include if the scene explicitly involves more than 3 people.
-    useNearbyActors: false
+    slot: third_partner
+    kind: actor
+    choicesFrom: ostimnet_available_partner_choices(npc.UUID)
+    description: Third sexual partner for a 4+ person group encounter. Leave unset unless 4 or more people are actively participating.
     optional: true
   - type: dynamic
     name: participant4
-    description: Display name of an additional participant for group sex. Only include if the scene explicitly involves more than 4 people.
-    useNearbyActors: false
+    slot: fourth_partner
+    kind: actor
+    choicesFrom: ostimnet_available_partner_choices(npc.UUID)
+    description: Fourth sexual partner for a 5-person group encounter. Leave unset unless 5 people are actively participating.
     optional: true
-  - type: dynamic
-    name: reason
-    description: Short 1-2 sentence reason why LLM decided to initiate this action with these participants.
-enabled: true
 eligibilityRules:
   - conditions:
       - decoratorName: is_start_new_sex_available

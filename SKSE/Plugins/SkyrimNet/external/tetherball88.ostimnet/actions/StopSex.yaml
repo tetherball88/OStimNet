@@ -1,14 +1,31 @@
-customCategory: TTON_CategoryManage
+version: 2
 name: StopSex
-description: "{{render_template(\"ostimnet_actions/ostimnet_action_stop_sex\")}}"
+label: end intimate scene
+category: intimacy
+risk: medium
+focusWhen: true
+group: ostimnet_manage_scene
+exclusive: true
+summary: >-
+  {% set _tt = ostimnet_actor_thread_type(npc.UUID) -%}
+  {% if _tt == "dance" %}Stop and finish the ongoing dance right now.{% else if _tt == "care" %}Pull away and end the ongoing embrace right now.{% else %}End the ongoing sexual scene completely right now.{% endif %}
+description: >-
+  {% set _tt = ostimnet_actor_thread_type(npc.UUID) -%}
+  {% if _tt == "dance" -%}
+  Commit ONLY when the speaker explicitly stops, finishes, or steps out of the ongoing dance right now in this beat. Exclude changing dances (use change dance), escalating into sex (use escalate to sex), or future remarks ("one more song then we stop").
+  {%- else if _tt == "care" -%}
+  Commit ONLY when the speaker explicitly pulls away or ends the ongoing hug/kiss right now in this beat. Exclude escalating into sex (use escalate to sex), playful banter, or continuing the embrace.
+  {%- else -%}
+  Commit ONLY when the speaker explicitly demands, agrees, or decides to permanently end the ongoing sexual encounter right now with no intention to continue. Exclude brief pauses, pace adjustments (use change scene pace), position changes (use change sex position), playful teasing, consensual dominance roleplay, or dirty talk.
+  {%- endif %}
 questEditorId: TTON_MainController
 scriptName: TTON_Actions
 executionFunctionName: StopSexActionExecute
+enabled: true
 parameterMapping:
   - type: speaker
     name: akActor
     description: Speaker Actor parameter (triggering entity)
-enabled: true
 eligibilityRules:
   - conditions:
       - decoratorName: is_stop_sex_available

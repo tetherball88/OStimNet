@@ -95,6 +95,42 @@ uint64_t ActorRefIDToUUID(RE::FormID refFormID) {
     return ActorToUUID(actor);
 }
 
+// Appends a SkyrimNet Actions v2.0 `choicesFrom` actor object
+// ({value, uuid, label, display}) to `arr`, deduplicated by UUID.
+void AppendActorChoice(nlohmann::json& arr, std::unordered_set<uint64_t>& seen, RE::Actor* a) {
+    if (!a) return;
+    const uint64_t uuid = ActorToUUID(a);
+    if (uuid == 0 || !seen.insert(uuid).second) return;
+    const std::string name = OStimNet::ThreadDataStore::GetActorDisplayName(a, "");
+    if (name.empty()) return;
+    auto* player = static_cast<RE::Actor*>(RE::PlayerCharacter::GetSingleton());
+    const bool isPlayer = (player && a == player);
+    arr.push_back({
+        {"value", uuid},
+        {"uuid", uuid},
+        {"label", isPlayer ? (name + " (Player)") : name},
+        {"display", name}
+    });
+}
+
+// Builds a SkyrimNet Actions v2.0 `choicesFrom` array of enabled sexual intents,
+// optionally excluding `excludeIntent` (lowercased, e.g. the thread's current intent).
+nlohmann::json BuildSexualIntentChoices(const std::string& excludeIntent) {
+    auto arr = nlohmann::json::array();
+    auto pushIntent = [&](const char* value, const char* label) {
+        if (!excludeIntent.empty() && excludeIntent == value) return;
+        arr.push_back({{"value", value}, {"label", label}, {"display", value}});
+    };
+    pushIntent("romantic", "romantic — consensual and affectionate (requires emotional investment)");
+    pushIntent("lustful", "lustful — consensual, purely physical desire (no emotional strings)");
+    pushIntent("transactional", "transactional — sex as a service exchanged for coin, favor, leverage, or desperation");
+    pushIntent("dom", "dom — consensual dominant/submissive power dynamic (both parties must suit their role)");
+    if (OStimNet::Config::GetSingleton().EnableAggressiveIntent()) {
+        pushIntent("aggressive", "aggressive — non-consensual encounter (assault; NEVER a consensual dom power dynamic)");
+    }
+    return arr;
+}
+
 
 
 bool HasInstalledDanceScenes() {
@@ -1132,6 +1168,199 @@ void Register() {
             j["type"]   = cue->type;
             j["cue"]    = cue->cueText;
             return j.dump();
+        });
+
+    // -------------------------------------------------------------------------
+    // SkyrimNet Actions v2.0 `choicesFrom` decorators
+    // Each returns a JSON array of {value, label, display} (plus uuid for actors).
+    // -------------------------------------------------------------------------
+
+    RegisterDecorator(
+        "ostimnet_available_partner_choices",
+        "Actions v2.0 choicesFrom array of nearby humanoid actors NOT currently in an OStim/SexLab/pending scene (excluding the speaker).",
+        [](RE::Actor* actor) -> std::string {
+            auto arr = nlohmann::json::array();
+            if (!actor || !PublicFormIDToUUID) return arr.dump();
+            const float radius = OStimNet::Config::GetSingleton().NearbyActorsRadius();
+            const auto nearby = OStimNet::ActorUtils::GetNearbyActors(
+                actor, radius, OStimNet::ActorUtils::OStimCondition::OnlyNotInOStim);
+            std::unordered_set<uint64_t> seen;
+            for (RE::Actor* a : nearby) {
+                AppendActorChoice(arr, seen, a);
+            }
+            return arr.dump();
+        });
+
+    RegisterDecorator(
+        "ostimnet_available_partner_or_self_choices",
+        "Actions v2.0 choicesFrom array containing the speaker followed by nearby eligible actors NOT in an OStim scene (for initiator selection).",
+        [](RE::Actor* actor) -> std::string {
+            auto arr = nlohmann::json::array();
+            if (!actor || !PublicFormIDToUUID) return arr.dump();
+            std::unordered_set<uint64_t> seen;
+            AppendActorChoice(arr, seen, actor);
+            const float radius = OStimNet::Config::GetSingleton().NearbyActorsRadius();
+            const auto nearby = OStimNet::ActorUtils::GetNearbyActors(
+                actor, radius, OStimNet::ActorUtils::OStimCondition::OnlyNotInOStim);
+            for (RE::Actor* a : nearby) {
+                AppendActorChoice(arr, seen, a);
+            }
+            return arr.dump();
+        });
+
+    RegisterDecorator(
+        "ostimnet_joinable_sex_actor_choices",
+        "Actions v2.0 choicesFrom array of nearby actors currently participating in a joinable sexual OStim scene (< 5 participants, not undressing).",
+        [](RE::Actor* actor) -> std::string {
+            auto arr = nlohmann::json::array();
+            if (!actor || !PublicFormIDToUUID) return arr.dump();
+            auto& store = OStimNet::ThreadDataStore::GetSingleton();
+            const float radius = OStimNet::Config::GetSingleton().NearbyActorsRadius();
+            const auto nearby = OStimNet::ActorUtils::GetNearbyActors(
+                actor, radius, OStimNet::ActorUtils::OStimCondition::OnlyInOStim);
+            std::unordered_set<uint64_t> seen;
+            for (RE::Actor* a : nearby) {
+                if (!a) continue;
+                const int tid = store.GetActorThreadID(a->GetFormID());
+                if (tid == -1) continue;
+                if (store.GetThreadType(tid) != ThreadType::Sexual) continue;
+                if (store.IsUndressing(tid)) continue;
+                if (store.GetActorPtrs(tid).size() >= 5) continue;
+                AppendActorChoice(arr, seen, a);
+            }
+            return arr.dump();
+        });
+
+    RegisterDecorator(
+        "ostimnet_spectatable_scene_actor_choices",
+        "Actions v2.0 choicesFrom array of nearby actors currently participating in a spectatable OStim scene (sexual or dance).",
+        [](RE::Actor* actor) -> std::string {
+            auto arr = nlohmann::json::array();
+            if (!actor || !PublicFormIDToUUID) return arr.dump();
+            auto& store = OStimNet::ThreadDataStore::GetSingleton();
+            if (store.IsSpectatorSuppressed(actor->GetFormID())) return arr.dump();
+            const float radius = OStimNet::Config::GetSingleton().NearbyActorsRadius();
+            const auto nearby = OStimNet::ActorUtils::GetNearbyActors(
+                actor, radius, OStimNet::ActorUtils::OStimCondition::OnlyInOStim);
+            std::unordered_set<uint64_t> seen;
+            for (RE::Actor* a : nearby) {
+                if (!a) continue;
+                const int tid = store.GetActorThreadID(a->GetFormID());
+                if (tid == -1) continue;
+                const ThreadType tt = store.GetThreadType(tid);
+                if (tt != ThreadType::Sexual && tt != ThreadType::Dance) continue;
+                AppendActorChoice(arr, seen, a);
+            }
+            return arr.dump();
+        });
+
+    RegisterDecorator(
+        "ostimnet_thread_actor_choices",
+        "Actions v2.0 choicesFrom array of all actors currently participating in this actor's own OStim thread (including the speaker).",
+        [](RE::Actor* actor) -> std::string {
+            auto arr = nlohmann::json::array();
+            if (!actor || !PublicFormIDToUUID) return arr.dump();
+            auto& store = OStimNet::ThreadDataStore::GetSingleton();
+            const int tid = store.GetActorThreadID(actor->GetFormID());
+            if (tid == -1) return arr.dump();
+            std::unordered_set<uint64_t> seen;
+            for (RE::Actor* a : store.GetActorPtrs(tid)) {
+                AppendActorChoice(arr, seen, a);
+            }
+            return arr.dump();
+        });
+
+    RegisterDecorator(
+        "ostimnet_available_sexual_intent_choices",
+        "Actions v2.0 choicesFrom array of enabled sexual intents based on current OStimNet configuration.",
+        [](RE::Actor*) -> std::string {
+            return BuildSexualIntentChoices("").dump();
+        });
+
+    RegisterDecorator(
+        "ostimnet_switchable_sexual_intent_choices",
+        "Actions v2.0 choicesFrom array of enabled sexual intents excluding the actor's current thread intent.",
+        [](RE::Actor* actor) -> std::string {
+            std::string currentIntent;
+            if (actor) {
+                auto& store = OStimNet::ThreadDataStore::GetSingleton();
+                const int tid = store.GetActorThreadID(actor->GetFormID());
+                if (tid != -1) {
+                    currentIntent = OStimNet::IntentToString(store.GetIntent(tid));
+                    std::transform(currentIntent.begin(), currentIntent.end(), currentIntent.begin(),
+                                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                }
+            }
+            return BuildSexualIntentChoices(currentIntent).dump();
+        });
+
+    RegisterDecorator(
+        "ostimnet_sex_pace_choices",
+        "Actions v2.0 choicesFrom array of valid pace-change directions ('increase' and/or 'decrease') for the actor's current sexual scene.",
+        [](RE::Actor* actor) -> std::string {
+            auto arr = nlohmann::json::array();
+            if (!actor || !g_ostimThreadInterface) return arr.dump();
+            auto& store = OStimNet::ThreadDataStore::GetSingleton();
+            const int tid = store.GetActorThreadID(actor->GetFormID());
+            if (tid == -1 || store.GetThreadType(tid) != ThreadType::Sexual) return arr.dump();
+            const int32_t maxSpeed = g_ostimThreadInterface->GetMaxSpeed(static_cast<uint32_t>(tid));
+            if (maxSpeed <= 0) return arr.dump();
+            const int32_t curSpeed = g_ostimThreadInterface->GetCurrentSpeed(static_cast<uint32_t>(tid));
+            if (curSpeed < maxSpeed) {
+                arr.push_back({
+                    {"value", "increase"},
+                    {"label", "increase — speed up or intensify the current position without changing acts"},
+                    {"display", "faster pace"}
+                });
+            }
+            if (curSpeed > 0) {
+                arr.push_back({
+                    {"value", "decrease"},
+                    {"label", "decrease — slow down or soften the current position without changing acts"},
+                    {"display", "slower pace"}
+                });
+            }
+            return arr.dump();
+        });
+
+    RegisterDecorator(
+        "ostimnet_available_dance_type_choices",
+        "Actions v2.0 choicesFrom array of installed dance styles/types matching current dance filter settings (e.g. waltz, foxtrot, tango, salsa, bachata, ballet).",
+        [](RE::Actor*) -> std::string {
+            auto arr = nlohmann::json::array();
+            for (const auto& t : GetInstalledDanceTypes(0, "")) {
+                arr.push_back({
+                    {"value", t},
+                    {"label", t},
+                    {"display", t}
+                });
+            }
+            return arr.dump();
+        });
+
+    RegisterDecorator(
+        "ostimnet_switchable_dance_type_choices",
+        "Actions v2.0 choicesFrom array of installed dance styles/types available to switch to for this actor's current Dance thread.",
+        [](RE::Actor* actor) -> std::string {
+            auto arr = nlohmann::json::array();
+            if (!actor) return arr.dump();
+            auto& store = OStimNet::ThreadDataStore::GetSingleton();
+            const int tid = store.GetActorThreadID(actor->GetFormID());
+            if (tid == -1 || store.GetThreadType(tid) != ThreadType::Dance) return arr.dump();
+            const uint32_t actorCount = static_cast<uint32_t>(store.GetActorFormIDs(tid).size());
+            const std::string curScene = store.GetLastSceneID(tid);
+            auto types = GetInstalledDanceTypes(actorCount, curScene);
+            if (types.empty()) {
+                types = GetInstalledDanceTypes(actorCount, "");
+            }
+            for (const auto& t : types) {
+                arr.push_back({
+                    {"value", t},
+                    {"label", t},
+                    {"display", t}
+                });
+            }
+            return arr.dump();
         });
 
     static bool s_dialogueCallbacksRegistered = false;

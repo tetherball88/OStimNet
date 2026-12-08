@@ -1,30 +1,54 @@
-customCategory: TTON_CategoryStart
+version: 2
 name: StartCareScene
-description: "{{render_template(\"ostimnet_actions/ostimnet_action_start_care_scene\")}}"
+label: hug or kiss
+category: intimacy
+risk: medium
+group: ostimnet_start_scene
+exclusive: true
+summary: Start a non-sexual affectionate embrace (hug or kiss) with a partner right now.
+description: >-
+  Commit ONLY when the speaker explicitly initiates, accepts, or immediately begins a non-sexual physical embrace (hugging or kissing) right now in this beat.
+  Exclude purely verbal affection, compliments, future promises, conditional offers with unmet prerequisites, or commentary during/after another scene.
+  Do NOT pick this for dancing (use start dancing) or sexual intercourse/foreplay (use start sex).
 questEditorId: TTON_MainController
 scriptName: TTON_Actions
 executionFunctionName: StartCareSceneExecute
+enabled: true
 parameterMapping:
   - type: speaker
     name: akActor
     description: Speaker Actor parameter (triggering entity)
   - type: dynamic
     name: participant1
-    description: Care partner
-    useNearbyActors: false
+    slot: partner
+    kind: actor
+    choicesFrom: ostimnet_available_partner_choices(npc.UUID)
+    description: Partner to hug or kiss.
   - type: dynamic
     name: activity
-    description: Activity from list
+    slot: activity
+    kind: choice
+    dependsOn: intent
+    choicesFrom: '{% if bound_slots.intent == "platonic" %}[{"value":"hugging","label":"hugging — warm embrace or comforting hug","display":"hugging"}]{% else %}[{"value":"hugging","label":"hugging — warm embrace or comforting hug","display":"hugging"},{"value":"kissing","label":"kissing — affectionate or sensual kiss","display":"kissing"}]{% endif %}'
+    description: Physical care activity to perform (kissing is unavailable for platonic intent).
   - type: dynamic
     name: intent
-    description: romantic|platonic|lustful|transactional
+    slot: intent
+    kind: choice
+    infer: true
+    choices:
+      romantic: Affectionate and caring with emotional warmth or romance
+      platonic: Friendly or comforting without romantic or sensual interest (friends, family)
+      lustful: Physically charged, sensual closeness driven by physical attraction without emotional strings
+      transactional: Physical affection given or received in exchange for coin, favors, leverage, or service
+    description: Emotional tone or intent of the care scene.
   - type: dynamic
     name: initiator
-    description: Actor's display name who initiated the scene.
-  - type: dynamic
-    name: reasoning
-    description: Short 1-2 sentence reason why LLM decided to initiate this action with these participants, intent and activity.
-enabled: true
+    slot: initiator
+    kind: actor
+    choicesFrom: ostimnet_available_partner_or_self_choices(npc.UUID)
+    infer: true
+    description: Actor who initiated the hug or kiss (either the speaker or the partner).
 eligibilityRules:
   - conditions:
       - decoratorName: is_start_care_scene_available
