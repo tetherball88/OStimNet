@@ -53,8 +53,8 @@ EndFunction
 
 ; Placeholder handler for initiating the care scene.
 ; Actual implementation should be added when the underlying scene logic is available.
-Function StartCareSceneExecute(Actor akActor, Actor participant1, string activity, string intent, Actor initiator, string reasoning)
-    TTON_Debug.debug("StartCareSceneExecute called with actor: " + TTON_Utils.GetActorName(akActor) + ", participant: " + TTON_Utils.GetActorName(participant1) + ", activity: " + activity + ", intent: " + intent + ", initiator: " + TTON_Utils.GetActorName(initiator) + ", reasoning: " + reasoning)
+Function StartCareSceneExecute(Actor akActor, Actor participant1, string activity, string intent, Actor initiator)
+    TTON_Debug.debug("StartCareSceneExecute called with actor: " + TTON_Utils.GetActorName(akActor) + ", participant: " + TTON_Utils.GetActorName(participant1) + ", activity: " + activity + ", intent: " + intent + ", initiator: " + TTON_Utils.GetActorName(initiator))
     if(TTON_Utils.IsSexLabInCharge())
         TTON_Debug.warn("OStimNet is disabled for player scenes while SkyrimNet_SexLab has control.")
         return
@@ -113,13 +113,13 @@ Function StartCareSceneExecute(Actor akActor, Actor participant1, string activit
     ; Transactional scenes still run evaluation to assign recipient (main) vs provider (secondary) roles.
     bool isPlayerCarePair = (akActor == player || participant1 == player)
     if(isPlayerCarePair && intent != "transactional")
-        TTON_OStimIntegration.StartOStimCaring(main, secondary, activity, intent, main, secondary, reasoning)
+        TTON_OStimIntegration.StartOStimCaring(main, secondary, activity, intent, main, secondary, "")
     else
         Debug.Notification("Finalizing care scene details before starting the scene...")
         string evalId = "eval_" + Utility.RandomInt(0, 999999)
         int startGen = OStimNet.GetLocationGeneration()
         StorageUtil.SetIntValue(none, "TTON_EvalGen_" + evalId, startGen)
-        OStimNet.EvaluateNonSexualScene(actors, activity, intent, initiator, evalId, reasoning)
+        OStimNet.EvaluateNonSexualScene(actors, activity, intent, initiator, evalId, "")
     endif
 EndFunction
 
@@ -128,8 +128,8 @@ EndFunction
 ; Initiates a dedicated Dance OStim thread (1-2 actors: solo or partner).
 ;==========================================================================
 
-Function StartDanceActionExecute(Actor akActor, Actor participant1, string intent, Actor initiator, string reasoning, string danceType = "")
-    TTON_Debug.debug("StartDanceActionExecute called with actor: " + TTON_Utils.GetActorName(akActor) + ", partner: " + TTON_Utils.GetActorName(participant1) + ", intent: " + intent + ", initiator: " + TTON_Utils.GetActorName(initiator) + ", danceType: " + danceType + ", reasoning: " + reasoning)
+Function StartDanceActionExecute(Actor akActor, Actor participant1, string intent, Actor initiator, string danceType = "")
+    TTON_Debug.debug("StartDanceActionExecute called with actor: " + TTON_Utils.GetActorName(akActor) + ", partner: " + TTON_Utils.GetActorName(participant1) + ", intent: " + intent + ", initiator: " + TTON_Utils.GetActorName(initiator) + ", danceType: " + danceType)
     if(TTON_Utils.IsSexLabInCharge())
         TTON_Debug.warn("OStimNet is disabled while SkyrimNet_SexLab has control of player scenes.")
         return
@@ -183,7 +183,7 @@ Function StartDanceActionExecute(Actor akActor, Actor participant1, string inten
     bool isPlayerDancePair = (actors.Length == 2 && (akActor == player || participant1 == player))
     ; Solo dance or 2-person player+speaker dance (both confirmed): start non-transactional dances immediately.
     if(actors.Length == 1 || (isPlayerDancePair && intent != "transactional"))
-        TTON_OStimIntegration.StartOStimDancing(mainActors, secondaryActors, intent, effectiveInitiator, reasoning, danceType)
+        TTON_OStimIntegration.StartOStimDancing(mainActors, secondaryActors, intent, effectiveInitiator, "", danceType)
     else
         Debug.Notification("Finalizing dance scene details before starting...")
         string evalId = "eval_" + Utility.RandomInt(0, 999999)
@@ -192,7 +192,7 @@ Function StartDanceActionExecute(Actor akActor, Actor participant1, string inten
         if(danceType != "")
             StorageUtil.SetStringValue(none, "TTON_EvalDanceType_" + evalId, danceType)
         endif
-        OStimNet.EvaluateNonSexualScene(actors, "dancing", intent, effectiveInitiator, evalId, reasoning)
+        OStimNet.EvaluateNonSexualScene(actors, "dancing", intent, effectiveInitiator, evalId, "")
     endif
 EndFunction
 
@@ -201,7 +201,7 @@ EndFunction
 ; Switches the ongoing Dance OStim animation to a different dance move/style.
 ;==========================================================================
 
-Function ChangeDanceActionExecute(Actor akActor, Actor initiator, string reasoning, string danceType = "")
+Function ChangeDanceActionExecute(Actor akActor, Actor initiator, string danceType = "")
     int ThreadID = OActor.GetSceneID(akActor)
     if(ThreadID == -1 || !OThread.IsRunning(ThreadID))
         TTON_Debug.warn("ChangeDance action: actor is not in an active OStim thread.")
@@ -229,7 +229,7 @@ Function ChangeDanceActionExecute(Actor akActor, Actor initiator, string reasoni
     endif
 
     string safeDanceType = SanitizeJsonString(danceType)
-    string proposedSceneId = TTON_OStimIntegration.SearchOStimSceneChange(akActor, OStimNet.GetThreadIntent(ThreadID), initiator, reasoning, safeDanceType)
+    string proposedSceneId = TTON_OStimIntegration.SearchOStimSceneChange(akActor, OStimNet.GetThreadIntent(ThreadID), initiator, "", safeDanceType)
     if(proposedSceneId == "" || !OThread.IsRunning(ThreadID) || OActor.GetSceneID(akActor) != ThreadID || OStimNet.GetThreadType(ThreadID) != "dance")
         TTON_Debug.warn("ChangeDance action: no proposed dance found or thread ended/changed before confirmation.")
         return
@@ -265,8 +265,8 @@ EndFunction
 ; Initiates a new non-sexual vampire bite / blood-feeding OStim scene (2 actors).
 ;==========================================================================
 
-Function StartVampireBiteExecute(Actor akActor, Actor biter, Actor target, string intent, Actor initiator, string reasoning)
-    TTON_Debug.debug("StartVampireBiteExecute called with actor: " + TTON_Utils.GetActorName(akActor) + ", biter: " + TTON_Utils.GetActorName(biter) + ", target: " + TTON_Utils.GetActorName(target) + ", intent: " + intent + ", initiator: " + TTON_Utils.GetActorName(initiator) + ", reasoning: " + reasoning)
+Function StartVampireBiteExecute(Actor akActor, Actor biter, Actor target, string intent, Actor initiator)
+    TTON_Debug.debug("StartVampireBiteExecute called with actor: " + TTON_Utils.GetActorName(akActor) + ", biter: " + TTON_Utils.GetActorName(biter) + ", target: " + TTON_Utils.GetActorName(target) + ", intent: " + intent + ", initiator: " + TTON_Utils.GetActorName(initiator))
     if(TTON_Utils.IsSexLabInCharge())
         TTON_Debug.warn("OStimNet is disabled while SkyrimNet_SexLab has control of player scenes.")
         return
@@ -362,7 +362,7 @@ Function StartVampireBiteExecute(Actor akActor, Actor biter, Actor target, strin
 
     bool isPlayerBitePair = (akActor == player || partner == player)
     if(isPlayerBitePair && (intent == "platonic" || intent == "romantic" || intent == "lustful"))
-        TTON_OStimIntegration.StartOStimVampireBite(OActorUtil.ToArray(main), OActorUtil.ToArray(secondary), effectiveBiter, intent, effectiveInitiator, reasoning)
+        TTON_OStimIntegration.StartOStimVampireBite(OActorUtil.ToArray(main), OActorUtil.ToArray(secondary), effectiveBiter, intent, effectiveInitiator, "")
     else
         Debug.Notification("Finalizing vampire bite scene details before starting...")
         string evalId = "eval_" + Utility.RandomInt(0, 999999)
@@ -372,7 +372,7 @@ Function StartVampireBiteExecute(Actor akActor, Actor biter, Actor target, strin
         if(result == 5)
             StorageUtil.SetIntValue(none, "TTON_EvalSkippedAggModal_" + evalId, 1)
         endif
-        OStimNet.EvaluateNonSexualScene(actors, "vampirebiting", intent, effectiveInitiator, evalId, reasoning)
+        OStimNet.EvaluateNonSexualScene(actors, "vampirebiting", intent, effectiveInitiator, evalId, "")
     endif
 EndFunction
 
@@ -382,7 +382,7 @@ EndFunction
 ; compatible vampire bite scene matching the thread's sexual/non-sexual filter.
 ;==========================================================================
 
-Function ChangeToVampireBiteExecute(Actor akActor, Actor biter, Actor target, Actor initiator, string reasoning)
+Function ChangeToVampireBiteExecute(Actor akActor, Actor biter, Actor target, Actor initiator)
     int ThreadID = OActor.GetSceneID(akActor)
     if(ThreadID == -1 || !OThread.IsRunning(ThreadID))
         TTON_Debug.warn("ChangeToVampireBite action: actor is not in an active OStim thread.")
@@ -437,7 +437,7 @@ Function ChangeToVampireBiteExecute(Actor akActor, Actor biter, Actor target, Ac
         return
     endif
 
-    string proposedSceneId = TTON_OStimIntegration.SearchOStimVampireBiteChange(akActor, effectiveBiter, effectiveTarget, initiator, reasoning)
+    string proposedSceneId = TTON_OStimIntegration.SearchOStimVampireBiteChange(akActor, effectiveBiter, effectiveTarget, initiator, "")
     if(proposedSceneId == "" || !OThread.IsRunning(ThreadID) || OActor.GetSceneID(akActor) != ThreadID || OStimNet.GetThreadType(ThreadID) != threadType)
         TTON_Debug.warn("ChangeToVampireBite action: no proposed vampire bite scene found or thread ended/changed before confirmation.")
         return
@@ -489,8 +489,8 @@ EndFunction
 ; Escalates an ongoing Care or Dance thread into a Sexual encounter.
 ;==========================================================================
 
-Function EscalateToSexExecute(Actor akActor, string intent, string reasoning)
-    TTON_Debug.debug("EscalateToSexExecute called with actor: " + TTON_Utils.GetActorName(akActor) + ", intent: " + intent + ", reasoning: " + reasoning)
+Function EscalateToSexExecute(Actor akActor, string intent)
+    TTON_Debug.debug("EscalateToSexExecute called with actor: " + TTON_Utils.GetActorName(akActor) + ", intent: " + intent)
     if(TTON_Utils.IsSexLabInCharge())
         TTON_Debug.warn("EscalateToSex: OStimNet is disabled while SkyrimNet_SexLab has control.")
         return
@@ -543,11 +543,9 @@ Function EscalateToSexExecute(Actor akActor, string intent, string reasoning)
     StorageUtil.SetIntValue(none, "TTON_EscalateThread_" + evalId, ThreadID)
     StorageUtil.SetStringValue(none, "TTON_EscalateFromType_" + evalId, threadType)
 
-    string fullReason = reasoning
+    string fullReason = "Escalating ongoing " + threadType + " scene into a sexual encounter."
     if(intent != "")
-        fullReason = "Escalating ongoing " + threadType + " scene into " + intent + " sex: " + reasoning
-    elseif(fullReason == "")
-        fullReason = "Escalating ongoing " + threadType + " scene into a sexual encounter."
+        fullReason = "Escalating ongoing " + threadType + " scene into " + intent + " sex."
     endif
     OStimNet.EvaluatePreStartSexualScene(allActors, evalId, fullReason)
 EndFunction
@@ -561,8 +559,8 @@ EndFunction
 ; @param akActor The initiating actor
 ; @param contextJson The context data in JSON format
 ; @param paramsJson The parameters containing participant info and encounter type
-Function StartSexActionExecute(Actor akActor, Actor participant1, Actor participant2, Actor participant3, Actor participant4, string reason)
-    TTON_Debug.debug("StartSexActionExecute called with actor: " + TTON_Utils.GetActorName(akActor) + ", participants: " + TTON_Utils.GetActorName(participant1) + ", " + TTON_Utils.GetActorName(participant2) + ", " + TTON_Utils.GetActorName(participant3) + ", " + TTON_Utils.GetActorName(participant4) + ", reason: " + reason)
+Function StartSexActionExecute(Actor akActor, Actor participant1, Actor participant2, Actor participant3, Actor participant4)
+    TTON_Debug.debug("StartSexActionExecute called with actor: " + TTON_Utils.GetActorName(akActor) + ", participants: " + TTON_Utils.GetActorName(participant1) + ", " + TTON_Utils.GetActorName(participant2) + ", " + TTON_Utils.GetActorName(participant3) + ", " + TTON_Utils.GetActorName(participant4))
     if(TTON_Utils.IsSexLabInCharge())
         TTON_Debug.warn("OStimNet is disabled while SkyrimNet_SexLab has control of player scenes.")
         return
@@ -636,7 +634,7 @@ Function StartSexActionExecute(Actor akActor, Actor participant1, Actor particip
     string evalId = "eval_" + Utility.RandomInt(0, 999999)
     int startGen = OStimNet.GetLocationGeneration()
     StorageUtil.SetIntValue(none, "TTON_EvalGen_" + evalId, startGen)
-    OStimNet.EvaluatePreStartSexualScene(actors, evalId, reason)
+    OStimNet.EvaluatePreStartSexualScene(actors, evalId, "")
 EndFunction
 
 ;==========================================================================
@@ -644,7 +642,7 @@ EndFunction
 ; This action allows NPCs to transition to a new sexual scene/pose matching dialogue
 ;==========================================================================
 
-Function ChangeSexSceneRagExecute(Actor akActor, Actor initiator, string reasoning)
+Function ChangeSexSceneRagExecute(Actor akActor, Actor initiator)
     int ThreadID = OActor.GetSceneID(akActor)
     if(ThreadID == -1 || !OThread.IsRunning(ThreadID))
         TTON_Debug.warn("ChangeSexScene action: actor is not in an active OStim thread.")
@@ -671,7 +669,7 @@ Function ChangeSexSceneRagExecute(Actor akActor, Actor initiator, string reasoni
         return
     endif
 
-    string proposedSceneId = TTON_OStimIntegration.SearchOStimSceneChange(akActor, OStimNet.GetThreadIntent(ThreadID), initiator, reasoning)
+    string proposedSceneId = TTON_OStimIntegration.SearchOStimSceneChange(akActor, OStimNet.GetThreadIntent(ThreadID), initiator, "")
     if(proposedSceneId == "" || !OThread.IsRunning(ThreadID) || OActor.GetSceneID(akActor) != ThreadID || OStimNet.GetThreadType(ThreadID) != "sexual")
         TTON_Debug.warn("ChangeSexScene action: no proposed scene found or thread ended/changed before confirmation.")
         return
@@ -718,7 +716,7 @@ EndFunction
 ; @param contextJson The context data in JSON format
 ; @param paramsJson The parameters containing the new intent
 ; @returns True if the intent was successfully changed
-Function ChangeSexSceneIntentExecute(Actor akActor, Actor initiator, string intent, string reasoning)
+Function ChangeSexSceneIntentExecute(Actor akActor, Actor initiator, string intent)
     if(intent == "")
         TTON_Debug.warn("No parameters provided for ChangeSexSceneIntent action.")
         return
@@ -761,7 +759,7 @@ Function ChangeSexSceneIntentExecute(Actor akActor, Actor initiator, string inte
     endif
 
     Actor[] newMainActors = OActorUtil.ToArray(initiator)
-    string proposedSceneId = TTON_OStimIntegration.SearchOStimSceneChange(akActor, intent, initiator, reasoning, "", newMainActors)
+    string proposedSceneId = TTON_OStimIntegration.SearchOStimSceneChange(akActor, intent, initiator, "", "", newMainActors)
     if(!OThread.IsRunning(ThreadID) || OActor.GetSceneID(akActor) != ThreadID || OStimNet.GetThreadType(ThreadID) != "sexual" || OStimNet.IsThreadUndressing(ThreadID) || StorageUtil.IntListHas(none, "TTONUndressing_ActiveThreads", ThreadID))
         TTON_Debug.warn("ChangeSexSceneIntent action: thread ended, changed, or entered undressing before confirmation.")
         return
@@ -784,7 +782,6 @@ Function ChangeSexSceneIntentExecute(Actor akActor, Actor initiator, string inte
         TTON_Debug.warn("Player declined ChangeSexSceneIntent action.")
         return
     endif
-
     if(!OThread.IsRunning(ThreadID) || OActor.GetSceneID(akActor) != ThreadID || OStimNet.GetThreadType(ThreadID) != "sexual" || OStimNet.IsThreadUndressing(ThreadID) || StorageUtil.IntListHas(none, "TTONUndressing_ActiveThreads", ThreadID))
         return
     endif
@@ -804,7 +801,7 @@ EndFunction
 ; @param akActor The actor sending the invitation
 ; @param contextJson The context data in JSON format
 ; @param paramsJson The parameters containing target actors to invite
-Bool Function InviteToYourSexExecute(Actor akActor, Actor participant1, Actor participant2, Actor participant3, string reason)
+Bool Function InviteToYourSexExecute(Actor akActor, Actor participant1, Actor participant2, Actor participant3)
     int ThreadID = OActor.GetSceneID(akActor)
     if(ThreadID == -1)
         TTON_Debug.warn("InviteToYourSex action: actor " + TTON_Utils.GetActorName(akActor) + " is not in an active OStim thread.")
@@ -892,7 +889,7 @@ Bool Function InviteToYourSexExecute(Actor akActor, Actor participant1, Actor pa
     string evalId = "eval_" + Utility.RandomInt(0, 999999)
     int startGen = OStimNet.GetLocationGeneration()
     StorageUtil.SetIntValue(none, "TTON_EvalGen_" + evalId, startGen)
-    int queued = OStimNet.EvaluateInviteToSex(akActor, newParticipants, ThreadID, evalId, reason)
+    int queued = OStimNet.EvaluateInviteToSex(akActor, newParticipants, ThreadID, evalId, "")
     if(queued == 0)
         TTON_Utils.SetActorsPending(newParticipants, false)
         return false
@@ -911,7 +908,7 @@ EndFunction
 ; @param contextJson The context data in JSON format
 ; @param paramsJson The parameters containing the target actor to interact with
 ; @returns True if successfully joined the scene
-Bool Function JoinOngoingSexActionExecute(Actor akActor, Actor participant1, string intent, string reasoning)
+Bool Function JoinOngoingSexActionExecute(Actor akActor, Actor participant1, string intent)
     if(!akActor || !participant1)
         return false
     endif
@@ -967,7 +964,7 @@ Bool Function JoinOngoingSexActionExecute(Actor akActor, Actor participant1, str
     string evalId = "eval_" + Utility.RandomInt(0, 999999)
     int startGen = OStimNet.GetLocationGeneration()
     StorageUtil.SetIntValue(none, "TTON_EvalGen_" + evalId, startGen)
-    int queued = OStimNet.EvaluateJoinOngoingSex(akActor, ThreadID, evalId, reasoning)
+    int queued = OStimNet.EvaluateJoinOngoingSex(akActor, ThreadID, evalId, "")
     if(queued == 0)
         TTON_Utils.SetActorPending(akActor, false)
         return false
@@ -1076,8 +1073,8 @@ EndFunction
 ; Receiver or giver indicates whether to pull out or finish inside.
 ;==========================================================================
 
-Function PulloutDecisionExecute(Actor akActor, string decision, string reasoning)
-    TTON_Debug.debug("PulloutDecisionExecute: actor=" + TTON_Utils.GetActorName(akActor) + ", decision=" + decision + ", reasoning=" + reasoning)
+Function PulloutDecisionExecute(Actor akActor, string decision)
+    TTON_Debug.debug("PulloutDecisionExecute: actor=" + TTON_Utils.GetActorName(akActor) + ", decision=" + decision)
     if (!akActor)
         return
     endif

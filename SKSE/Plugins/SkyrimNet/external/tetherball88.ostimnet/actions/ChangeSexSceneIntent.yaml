@@ -1,24 +1,37 @@
-customCategory: TTON_CategoryManage
+version: 2
 name: ChangeSexSceneIntent
-description: "{{render_template(\"ostimnet_actions/ostimnet_action_change_sex_scene_intent\")}}"
+label: change sex dynamic
+category: intimacy
+risk: medium
+focusWhen: true
+group: ostimnet_manage_scene
+exclusive: true
+summary: Shift the emotional or power dynamic of the ongoing sexual scene right now.
+description: >-
+  {% set _curIntent = ostimnet_actor_thread_intent(npc.UUID) -%}
+  Commit ONLY when the speaker explicitly initiates, requests, or agrees to shift the ongoing sexual scene into a DIFFERENT emotional or power dynamic right now in this beat{% if _curIntent != "" %} (current dynamic: {{ _curIntent }}){% endif %}.
+  Exclude staying in the current dynamic, passing dirty talk or teasing that does not change the underlying relationship dynamic, pure position changes (use change sex position), or pure speed changes (use change scene pace).
 questEditorId: TTON_MainController
 scriptName: TTON_Actions
 executionFunctionName: ChangeSexSceneIntentExecute
+enabled: true
 parameterMapping:
   - type: speaker
     name: akActor
     description: Speaker Actor parameter (triggering entity)
   - type: dynamic
     name: initiator
-    description: Actor's display name who actually initiated the action. For dom and aggressive intent, it should be one of dominant/aggressor actors, not submissive/victim.
-    useNearbyActors: false
+    slot: initiator
+    kind: actor
+    choicesFrom: ostimnet_thread_actor_choices(npc.UUID)
+    infer: true
+    description: Participant who initiated the dynamic shift. For dom or aggressive intent, choose the dominant or aggressor actor.
   - type: dynamic
     name: intent
-    description: romantic|lustful|transactional|dom|aggressive
-  - type: dynamic
-    name: reasoning
-    description: Explain why you selected parameters. 1-2 short sentences.
-enabled: true
+    slot: intent
+    kind: choice
+    choicesFrom: ostimnet_switchable_sexual_intent_choices(npc.UUID)
+    description: New sexual dynamic to switch into (must differ from the current dynamic).
 eligibilityRules:
   - conditions:
       - decoratorName: is_sex_scene_intent_change_available
@@ -26,4 +39,3 @@ eligibilityRules:
           - currentActor
         comparisonOperator: ==
         expectedValue: "available"
-

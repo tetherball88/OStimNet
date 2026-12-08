@@ -1,34 +1,52 @@
-customCategory: TTON_CategoryStart
+version: 2
 name: StartVampireBite
-description: "{{render_template(\"ostimnet_actions/ostimnet_action_start_vampire_bite\")}}"
+label: start vampire bite
+category: intimacy
+risk: high
+group: ostimnet_start_scene
+exclusive: true
+summary: Begin a non-sexual vampire bite and blood-feeding embrace with a partner right now.
+description: >-
+  Commit ONLY when the speaker or their partner explicitly initiates, offers, demands, or accepts a non-sexual vampire neck bite / blood-feeding embrace right now in this beat (2 participants total; can escalate into sex afterward if desired).
+  Can be triggered by EITHER the vampire (`biter` = speaker, `target` = partner) when biting or accepting an offer to feed, OR the bitten partner (`biter` = vampire partner, `target` = speaker) when asking/inviting a vampire to bite them ("bite me / drink from my neck"), baring their neck, or yielding to the bite right now.
+  Exclude idle threats or ultimatums, hypotheticals, unmet prerequisites, future promises to feed later, ordinary hugs/kisses without fangs or blood-feeding (use hug or kiss), starting sexual intercourse directly (use start sex), or transitioning an already-active scene (use switch to vampire bite).
+  The speaker MUST be either `biter` or `target` (never set `biter` and `target` to the same person, and never select bystanders who are only watching).
 questEditorId: TTON_MainController
 scriptName: TTON_Actions
 executionFunctionName: StartVampireBiteExecute
+enabled: true
 parameterMapping:
   - type: speaker
     name: akActor
     description: Speaker Actor parameter (triggering entity)
   - type: dynamic
     name: biter
-    description: Display name of the vampire who performs the bite (sinks their fangs into target's neck).
-    useNearbyActors: false
-    optional: true
+    slot: biter
+    kind: actor
+    choicesFrom: ostimnet_vampire_bite_biter_choices(npc.UUID)
+    infer: true
+    description: Vampire participant who sinks their fangs into the target's neck.
   - type: dynamic
     name: target
-    description: Display name of the person being bitten / fed upon (must differ from biter; speaker must be either biter or target).
-    useNearbyActors: false
-    optional: true
+    slot: target
+    kind: actor
+    choicesFrom: ostimnet_vampire_bite_target_choices(npc.UUID)
+    infer: true
+    description: Participant whose neck is being bitten and fed upon (must differ from biter; speaker must be either biter or target).
   - type: dynamic
     name: intent
-    description: platonic|romantic|lustful|transactional|dom|aggressive
+    slot: intent
+    kind: choice
+    choicesFrom: ostimnet_vampire_bite_intent_choices(npc.UUID)
+    infer: true
+    description: Emotional or power dynamic of the vampire bite scene.
   - type: dynamic
     name: initiator
-    description: Actor's display name who initiated, requested, or demanded the vampire bite.
-    useNearbyActors: false
-  - type: dynamic
-    name: reasoning
-    description: Short 1-2 sentence description of who bites whom, their posture/mood, and why the vampire bite is starting right now.
-enabled: true
+    slot: initiator
+    kind: actor
+    choicesFrom: ostimnet_available_partner_or_self_choices(npc.UUID)
+    infer: true
+    description: Actor who initiated, offered, requested, or demanded the vampire bite.
 eligibilityRules:
   - conditions:
       - decoratorName: is_start_vampire_bite_available
