@@ -1,31 +1,48 @@
-customCategory: TTON_CategoryManage
+version: 2
 name: ChangeToVampireBite
-description: "{{render_template(\"ostimnet_actions/ostimnet_action_change_vampire_bite\")}}"
+label: switch to vampire bite
+category: intimacy
+risk: medium
+focusWhen: true
+group: ostimnet_manage_scene
+exclusive: true
+summary: >-
+  {% set _tt = ostimnet_actor_thread_type(npc.UUID) -%}
+  Switch the ongoing {% if _tt == "sexual" %}sexual scene{% else if _tt == "dance" %}dance{% else %}embrace{% endif %} into a vampire neck-bite animation right now.
+description: >-
+  {% set _curScene = ostimnet_actor_scene(npc.UUID).scene %}{% set _tt = ostimnet_actor_thread_type(npc.UUID) -%}
+  Commit ONLY when a vampire neck bite / blood-feeding act is explicitly initiated, requested, offered, or agreed to right now in this beat — switching the ongoing {% if _tt == "sexual" %}sexual encounter to a vampire bite during intimacy{% else if _tt == "dance" %}dance into a non-sexual vampire neck-bite embrace{% else %}affectionate scene into a non-sexual vampire neck-bite embrace{% endif %}.
+  Can be triggered by EITHER a vampire participant (`biter`) initiating or accepting a bite on `target`, OR a partner (`target`) asking/inviting a vampire in the scene (`biter`) to bite them ("bite me!") or baring their neck right now.
+  Exclude ordinary neck kissing without fangs or feeding, generic position or dance changes without a vampire bite{% if _tt == "sexual" %} (use change sex position){% else if _tt == "dance" %} (use change dance){% endif %}, continuing an already-active vampire bite that matches the current animation, hypotheticals, or refused requests.{% if _curScene and _curScene.description != "" %} Current animation: {{ _curScene.description }}{% endif %}
 questEditorId: TTON_MainController
 scriptName: TTON_Actions
 executionFunctionName: ChangeToVampireBiteExecute
+enabled: true
 parameterMapping:
   - type: speaker
     name: akActor
     description: Speaker Actor parameter (triggering entity)
   - type: dynamic
     name: biter
-    description: Display name of the vampire participant in the scene who performs the bite (sinks their fangs into target's neck).
-    useNearbyActors: false
-    optional: true
+    slot: biter
+    kind: actor
+    choicesFrom: ostimnet_thread_vampire_biter_choices(npc.UUID)
+    infer: true
+    description: Vampire participant in the scene who sinks their fangs into the target's neck.
   - type: dynamic
     name: target
-    description: Display name of the participant in the scene whose neck is being bitten / fed upon (must differ from biter).
-    useNearbyActors: false
-    optional: true
+    slot: target
+    kind: actor
+    choicesFrom: ostimnet_thread_vampire_target_choices(npc.UUID)
+    infer: true
+    description: Participant in the scene whose neck is being bitten and fed upon (must differ from biter).
   - type: dynamic
     name: initiator
-    description: Actor's display name who initiated, requested, or offered the vampire bite transition.
-    useNearbyActors: false
-  - type: dynamic
-    name: reasoning
-    description: Describe the vampire bite pose/action being transitioned into right now (including who bites whom and posture) in 1 short sentence.
-enabled: true
+    slot: initiator
+    kind: actor
+    choicesFrom: ostimnet_thread_actor_choices(npc.UUID)
+    infer: true
+    description: Participant who initiated, requested, or offered the vampire bite transition.
 eligibilityRules:
   - conditions:
       - decoratorName: is_change_vampire_bite_available

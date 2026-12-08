@@ -1,13 +1,21 @@
+version: 2
 name: SpectatorOfSexFlee
-description: "{{render_template(\"ostimnet_actions/ostimnet_action_spectate_sex_flee\")}}"
+label: leave spectating scene
+category: intimacy
+risk: medium
+focusWhen: true
+summary: Stop watching the ongoing sexual scene and walk or flee away right now.
+description: >-
+  Commit ONLY when the speaker decides to stop spectating and immediately walk away or flee from the ongoing sexual scene they were watching right now in this beat (due to discomfort, embarrassment, moral objection, or overwhelming arousal).
+  Exclude merely reacting verbally, blushing, or commenting while staying to keep watching, as well as future intentions ("I should probably leave soon").
 questEditorId: TTON_MainController
 scriptName: TTON_Actions
 executionFunctionName: SpectatorOfSexFleeActionExecute
+enabled: true
 parameterMapping:
   - type: speaker
     name: akActor
     description: Speaker Actor parameter (triggering entity)
-enabled: true
 eligibilityRules:
   - conditions:
       - decoratorName: is_spectate_sex_flee_available
