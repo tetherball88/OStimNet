@@ -33,16 +33,16 @@ const SCENE_TYPE_OPTIONS: SelectOption[] = [
 ]
 
 const SEXUAL_INTENT_OPTIONS: SelectOption[] = [
-  { value: 'romantic', label: 'Romantic' },
-  { value: 'lustful', label: 'Lustful' },
-  { value: 'transactional', label: 'Transactional' },
-  { value: 'dom', label: 'Dom' },
-  { value: 'aggressive', label: 'Aggressive' },
   {
     value: 'ai',
     label: 'Let AI Decide',
     icon: <Bot className="w-[0.875em] h-[0.875em] text-accent-bright" />,
   },
+  { value: 'romantic', label: 'Romantic' },
+  { value: 'lustful', label: 'Lustful' },
+  { value: 'transactional', label: 'Transactional' },
+  { value: 'dom', label: 'Dom' },
+  { value: 'aggressive', label: 'Aggressive' },
 ]
 
 const NON_SEXUAL_INTENT_OPTIONS: SelectOption[] = [
@@ -82,7 +82,7 @@ export const ExternalThreadSetupModal: React.FC<CustomModalTemplateProps> = ({
     : []
 
   const initialSceneType = normalizeSceneType(modal.customData?.detectedSceneType)
-  const initialIntent = initialSceneType === 'sexual' ? 'romantic' : 'platonic'
+  const initialIntent = initialSceneType === 'sexual' ? 'ai' : 'platonic'
 
   const [sceneType, setSceneType] = useState<ExternalSceneType>(initialSceneType)
   const [intent, setIntent] = useState<string>(initialIntent)
@@ -93,7 +93,7 @@ export const ExternalThreadSetupModal: React.FC<CustomModalTemplateProps> = ({
   useEffect(() => {
     const detected = normalizeSceneType(modal.customData?.detectedSceneType)
     setSceneType(detected)
-    setIntent(detected === 'sexual' ? 'romantic' : 'platonic')
+    setIntent(detected === 'sexual' ? 'ai' : 'platonic')
     setCheckedIds(actors.length >= 2 ? [actors[0].id] : actors.map((a) => a.id))
   }, [modal.modalId])
 
@@ -110,7 +110,7 @@ export const ExternalThreadSetupModal: React.FC<CustomModalTemplateProps> = ({
         setIntent('platonic')
       }
     } else if (intent === 'platonic') {
-      setIntent('romantic')
+      setIntent('ai')
     }
   }
 

@@ -330,9 +330,9 @@ namespace OStimNet::UI {
                     chosenType = ThreadType::Sexual;
                 }
                 const bool isSexual = (chosenType == ThreadType::Sexual);
-                std::string intentLower = ToLowerCopy(resp.GetString("intent", isSexual ? "romantic" : "platonic"));
+                std::string intentLower = ToLowerCopy(resp.GetString("intent", isSexual ? "ai" : "platonic"));
                 if (intentLower.empty()) {
-                    intentLower = isSexual ? "romantic" : "platonic";
+                    intentLower = isSexual ? "ai" : "platonic";
                 }
 
                 const auto currentActors = storeInner.GetActorPtrs(threadID);

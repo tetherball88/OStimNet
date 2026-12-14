@@ -17884,16 +17884,16 @@ var __privateSet = (obj, member, value, setter) => (__accessCheck(obj, member, "
     { value: "non_sexual", label: "Non-Sexual / Affectionate" }
   ];
   const SEXUAL_INTENT_OPTIONS = [
-    { value: "romantic", label: "Romantic" },
-    { value: "lustful", label: "Lustful" },
-    { value: "transactional", label: "Transactional" },
-    { value: "dom", label: "Dom" },
-    { value: "aggressive", label: "Aggressive" },
     {
       value: "ai",
       label: "Let AI Decide",
       icon: /* @__PURE__ */ jsxRuntimeExports.jsx(Bot, { className: "w-[0.875em] h-[0.875em] text-accent-bright" })
-    }
+    },
+    { value: "romantic", label: "Romantic" },
+    { value: "lustful", label: "Lustful" },
+    { value: "transactional", label: "Transactional" },
+    { value: "dom", label: "Dom" },
+    { value: "aggressive", label: "Aggressive" }
   ];
   const NON_SEXUAL_INTENT_OPTIONS = [
     { value: "platonic", label: "Platonic" },
@@ -17926,7 +17926,7 @@ var __privateSet = (obj, member, value, setter) => (__accessCheck(obj, member, "
     const isSubmitting = useModalStore((s) => s.isSubmitting);
     const actors = Array.isArray((_a2 = modal.customData) == null ? void 0 : _a2.actors) ? modal.customData.actors : [];
     const initialSceneType = normalizeSceneType((_b = modal.customData) == null ? void 0 : _b.detectedSceneType);
-    const initialIntent = initialSceneType === "sexual" ? "romantic" : "platonic";
+    const initialIntent = initialSceneType === "sexual" ? "ai" : "platonic";
     const [sceneType, setSceneType] = reactExports.useState(initialSceneType);
     const [intent, setIntent] = reactExports.useState(initialIntent);
     const [checkedIds, setCheckedIds] = reactExports.useState(
@@ -17936,7 +17936,7 @@ var __privateSet = (obj, member, value, setter) => (__accessCheck(obj, member, "
       var _a3;
       const detected = normalizeSceneType((_a3 = modal.customData) == null ? void 0 : _a3.detectedSceneType);
       setSceneType(detected);
-      setIntent(detected === "sexual" ? "romantic" : "platonic");
+      setIntent(detected === "sexual" ? "ai" : "platonic");
       setCheckedIds(actors.length >= 2 ? [actors[0].id] : actors.map((a) => a.id));
     }, [modal.modalId]);
     const handleSceneTypeChange = (nextType) => {
@@ -17947,7 +17947,7 @@ var __privateSet = (obj, member, value, setter) => (__accessCheck(obj, member, "
           setIntent("platonic");
         }
       } else if (intent === "platonic") {
-        setIntent("romantic");
+        setIntent("ai");
       }
     };
     const toggleActor = (id2) => {
