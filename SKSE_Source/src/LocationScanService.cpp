@@ -10,6 +10,27 @@
 
 #include <nlohmann/json.hpp>
 
+namespace {
+
+class ScanBestBedsCallback : public RE::BSScript::IStackCallbackFunctor {
+public:
+    explicit ScanBestBedsCallback(std::function<void(bool)> onResult)
+        : _onResult(std::move(onResult)) {}
+
+    void operator()(RE::BSScript::Variable a_result) override {
+        const bool found = a_result.IsObject() && !a_result.IsNoneObject() &&
+                           a_result.Unpack<RE::TESObjectREFR*>() != nullptr;
+        if (_onResult) _onResult(found);
+    }
+
+    void SetObject(const RE::BSTSmartPointer<RE::BSScript::Object>&) override {}
+
+private:
+    std::function<void(bool)> _onResult;
+};
+
+}  // namespace
+
 namespace OStimNet {
 
 void LocationScanService::Register() {
@@ -251,6 +272,58 @@ void LocationScanService::RunScan(bool force) {
         return;
     }
 
+    const uint64_t scanGen = _generation.load(std::memory_order_relaxed);
+
+    if (Config::GetSingleton().LocationScanStartOnlyInBeds()) {
+        auto* playerRef = RE::PlayerCharacter::GetSingleton();
+        auto* vm        = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!playerRef || !vm) {
+            SKSE::log::warn("LocationScanService: PlayerCharacter or Papyrus VM unavailable for bed check, skipping scan");
+            return;
+        }
+
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback =
+            RE::make_smart<ScanBestBedsCallback>([this, scanGen, force](bool foundBed) {
+                if (auto* taskIF = SKSE::GetTaskInterface()) {
+                    taskIF->AddTask([this, scanGen, force, foundBed]() {
+                        if (_generation.load(std::memory_order_relaxed) != scanGen) {
+                            SKSE::log::debug("LocationScanService: stale bed-check result discarded (gen={})", scanGen);
+                            return;
+                        }
+                        if (!foundBed) {
+                            SKSE::log::info("LocationScanService: startOnlyInBeds enabled and TTON_OStimIntegration.ScanBestBeds found no bed nearby, skipping scan");
+                            if (force) {
+                                RE::SendHUDMessage::ShowHUDMessage("OStimNet: Location scan skipped — no bed nearby.");
+                            }
+                            return;
+                        }
+                        ContinueScan(scanGen);
+                    });
+                }
+            });
+
+        RE::TESObjectREFR* centerRef = static_cast<RE::TESObjectREFR*>(playerRef);
+        float              radius    = 3200.0f;
+        bool dispatched = vm->DispatchStaticCall(
+            "TTON_OStimIntegration",
+            "ScanBestBeds",
+            RE::MakeFunctionArguments(std::move(centerRef), std::move(radius)),
+            callback);
+        if (!dispatched) {
+            SKSE::log::warn("LocationScanService: failed to dispatch TTON_OStimIntegration.ScanBestBeds, skipping scan");
+        }
+        return;
+    }
+
+    ContinueScan(scanGen);
+}
+
+void LocationScanService::ContinueScan(uint64_t scanGen) {
+    if (ThreadRegistry::GetSingleton().HasActiveThreads()) {
+        SKSE::log::info("LocationScanService: OStim threads active, skipping location scan");
+        return;
+    }
+
     // Build a name→FormID snapshot of the player and all nearby actors.
     // Captured by value into the LLM callback so name resolution is safe
     // without calling RE:: functions from the worker thread.
@@ -286,7 +359,6 @@ void LocationScanService::RunScan(bool force) {
 
     std::string contextJson = BuildContextJson();
     _lastScanTime = std::chrono::steady_clock::now();
-    const uint64_t scanGen = _generation.load(std::memory_order_relaxed);
     if (OVirginityService::GetSingleton().IsLoaded()) {
         std::vector<RE::FormID> scanFormIDs;
         scanFormIDs.reserve(nameToFormID.size());
@@ -422,8 +494,9 @@ std::string LocationScanService::BuildContextJson() const {
     }
 
     nlohmann::json ctx;
-    ctx["location"]              = locationName;
+    ctx["location"]               = locationName;
     ctx["enableAggressiveIntent"] = Config::GetSingleton().EnableAggressiveIntent();
+    ctx["startOnlyInBeds"]        = Config::GetSingleton().LocationScanStartOnlyInBeds();
     return ctx.dump();
 }
 

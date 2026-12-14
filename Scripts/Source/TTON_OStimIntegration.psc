@@ -13,7 +13,7 @@ EndFunction
 
 ; Starts a new OStim sexual scene using RAG scene search
 ; @returns Thread ID of the new scene, or -1 if failed
-int function StartOstimSex(Actor[] dom = none, Actor[] sub = none, string intent = "", Actor[] initiator = none, string reasoning = "", string undressMode = "") global
+int function StartOstimSex(Actor[] dom = none, Actor[] sub = none, string intent = "", Actor[] initiator = none, string reasoning = "", string undressMode = "", bool allowFloorFallback = true) global
     Actor player = TTON_JData.GetPlayer()
     Actor[] actors = PapyrusUtil.MergeActorArray(dom, sub, true)
     if(!actors || actors.Length == 0)
@@ -107,6 +107,13 @@ int function StartOstimSex(Actor[] dom = none, Actor[] sub = none, string intent
         string furnParams = BuildRagParamsJson("sex", furnType, true, "", intent, true, true, false, -1)
         newScene = OStimNet.SearchSceneRAG(actors, dom, leadActor, furnParams, reasoning)
         if(newScene == "")
+            if(!allowFloorFallback)
+                TTON_Debug.warn("StartOstim: No compatible scene found on furniture " + furn + " (type=" + furnType + ") and floor fallback is disabled. Aborting scene start.")
+                StorageUtil.FormListRemove(none, "TTON_FurnitureList", furn)
+                TTON_Utils.SetActorsPending(actors, false)
+                TTON_Utils.FreeParticipants(actors)
+                return -1
+            endif
             TTON_Debug.warn("StartOstim: No compatible scene found on furniture " + furn + " (type=" + furnType + "). Falling back to floor.")
             StorageUtil.FormListRemove(none, "TTON_FurnitureList", furn)
             furn = none

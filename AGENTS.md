@@ -2,10 +2,10 @@
 
 ## Build & Verification Policy
 
-- **C++ & Magelight UI Build Without Path-Hunting:** Never search the filesystem for `cmake.exe`, Visual Studio, `vcpkg`, or `CommonLibSSE`. Activate [.agents/skills/ostimnet-build](.agents/skills/ostimnet-build/SKILL.md) and run:
-  `powershell -NoProfile -ExecutionPolicy Bypass -File ".agents/skills/ostimnet-build/scripts/build.ps1" -Target dll` (or `-Target all` when `ui-src/` also changed; add `-Reconfigure` when changing CMake files).
+- **C++, Papyrus & Magelight UI Build Without Path-Hunting:** Never search the filesystem for `cmake.exe`, Visual Studio, `vcpkg`, `CommonLibSSE`, or `pyro.exe`. Activate [.agents/skills/ostimnet-build](.agents/skills/ostimnet-build/SKILL.md) and run:
+  `powershell -NoProfile -ExecutionPolicy Bypass -File ".agents/skills/ostimnet-build/scripts/build.ps1" -Target dll` (use `-Target papyrus` when `.psc` scripts changed, `-Target ui` when `ui-src/` changed, or `-Target all` to build all targets; add `-Reconfigure` when changing CMake files).
 - **Locked Target DLL (`SkyrimSE.exe` Open):** If Skyrim is running, `SKSE/Plugins/OStimNet.dll` is locked by Windows, causing CMake's `POST_BUILD` copy (`MSB3073`) to fail *after* `SKSE_Source/build/release/Release/OStimNet.dll` compiles and links cleanly. `build.ps1` detects this automatically—treat compilation as **succeeded**, never retry in a loop, and never kill `SkyrimSE.exe`; simply note that copying the new DLL awaits closing Skyrim.
-- **Papyrus Scripts (`.psc` -> `.pex`):** Do NOT compile Papyrus scripts unless explicitly asked by the user.
+- **Papyrus Scripts (`.psc` -> `.pex`):** Always compile Papyrus scripts (`-Target papyrus`) after editing `.psc` files under `Scripts/Source/`.
 - **Version Release Preparation:** When preparing a new `vX.Y.Z` release, bumping versions, or auditing release readiness, activate [.agents/skills/ostimnet-release](.agents/skills/ostimnet-release/SKILL.md) and run `prepare_release.ps1`.
 - **Magelight UI Modals Only:** All confirmations, retry/ignore prompts, and scene/role dialogs must use `OStimNet::UI::ModalManager` <-> `ui-src` (`<ModalHost />`), never native `RE::MessageBoxMenu` or `UIExtensions`.
 

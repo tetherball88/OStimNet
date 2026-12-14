@@ -442,6 +442,12 @@ schema:
       description: "Allow location scans when the player is in a location that does not match any recognised type, or has no named location."
       defaultValue: true
       category: "Location Scan"
+    - name: "Start only in beds"
+      path: "tton.locationScan.startOnlyInBeds"
+      type: "bool"
+      description: "When enabled, location scans only run and start scenes when a bed is present nearby, and scenes are restricted to beds (never floor or other furniture). If no bed is present nearby, the location scan is skipped."
+      defaultValue: false
+      category: "Location Scan"
 
     # Game Master - Scheduled
     - name: "Player thread"

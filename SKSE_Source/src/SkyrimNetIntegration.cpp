@@ -1003,13 +1003,14 @@ void Register() {
     RegisterDecorator(
         "ostimnet_settings",
         "JSON object containing current OStimNet settings relevant to scene behaviour. "
-        "Fields: enableAggressiveIntent (bool), playerSelectionChance (string: 'regular', 'reduced', 'never'), internalClimaxPromptCue (bool), bodyPartSizeCues (bool).",
+        "Fields: enableAggressiveIntent (bool), playerSelectionChance (string: 'regular', 'reduced', 'never'), locationScanStartOnlyInBeds (bool), internalClimaxPromptCue (bool), bodyPartSizeCues (bool).",
         [](RE::Actor*) -> std::string {
             nlohmann::json j;
-            j["enableAggressiveIntent"]  = OStimNet::Config::GetSingleton().EnableAggressiveIntent();
-            j["playerSelectionChance"]   = OStimNet::Config::GetSingleton().LocationScanPlayerSelectionChance();
-            j["internalClimaxPromptCue"] = OStimNet::Config::GetSingleton().EnableInternalClimaxPromptCue();
-            j["bodyPartSizeCues"]        = OStimNet::Config::GetSingleton().EnableBodyPartSizeCues();
+            j["enableAggressiveIntent"]      = OStimNet::Config::GetSingleton().EnableAggressiveIntent();
+            j["playerSelectionChance"]       = OStimNet::Config::GetSingleton().LocationScanPlayerSelectionChance();
+            j["locationScanStartOnlyInBeds"] = OStimNet::Config::GetSingleton().LocationScanStartOnlyInBeds();
+            j["internalClimaxPromptCue"]     = OStimNet::Config::GetSingleton().EnableInternalClimaxPromptCue();
+            j["bodyPartSizeCues"]            = OStimNet::Config::GetSingleton().EnableBodyPartSizeCues();
             return j.dump();
         });
 
@@ -2407,11 +2408,13 @@ bool EvaluateLocationScan(const std::string& contextJson,
             return JsonService::ResolveNamesToFormIDs(src, key, nameToFormID, "EvaluateLocationScan");
         };
 
+        const bool startOnlyInBeds = OStimNet::Config::GetSingleton().LocationScanStartOnlyInBeds();
+
         nlohmann::json result;
         result["intent"]           = scene.value("intent", "");
         result["main"]             = resolveNames(scene, "mainActors");
         result["secondary"]        = resolveNames(scene, "secondaryActors");
-        result["furniture"]        = scene.value("furniture", "bed");
+        result["furniture"]        = startOnlyInBeds ? std::string("bed") : scene.value("furniture", "bed");
 
         // Guardrail: LLMs sometimes place all actors in mainActors and leave secondaryActors empty.
         // If secondary is empty and main has more than one actor, move the last main actor to secondary.

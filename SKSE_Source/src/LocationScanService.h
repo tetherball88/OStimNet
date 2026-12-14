@@ -93,9 +93,13 @@ private:
     /// Signal the delay thread to exit and block until it has.
     void CancelDelay();
 
-    /// Called on the game thread (via AddTask). Builds context and sends the
-    /// LLM prompt via PublicSendCustomPromptToLLM.
+    /// Called on the game thread (via AddTask). Checks filters/preconditions and
+    /// launches the LLM evaluation via ContinueScan().
     void RunScan(bool force = false);
+
+    /// Performs the actor snapshot, OVirginity resolution, and LLM evaluation on
+    /// the game thread once all preconditions (including optional Papyrus bed check) pass.
+    void ContinueScan(uint64_t scanGen);
 
     /// Build the JSON context object injected into the prompt template.
     std::string BuildContextJson() const;

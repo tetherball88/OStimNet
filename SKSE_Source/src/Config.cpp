@@ -509,6 +509,11 @@ bool Config::LocationScanInOther() const {
     return v == "true" || v == "1";
 }
 
+bool Config::LocationScanStartOnlyInBeds() const {
+    std::string v = GetValue("tton.locationScan.startOnlyInBeds", "false");
+    return v == "true" || v == "1";
+}
+
 int Config::LocationScanHotkey() const {
     try { return std::stoi(GetValue("tton.controls.locationScanHotkey", "0")); }
     catch (...) { return 0; }

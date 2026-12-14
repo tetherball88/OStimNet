@@ -431,7 +431,12 @@ Event OnLocationScanResult(string eventName, string strArg, float numArg, Form s
     string scanReason = OStimNet.JsonGetString(strArg, "reason")
     string undressMode = OStimNet.JsonGetString(strArg, "undressMode")
 
-    string json = "{ \"intent\": \"" + intent + "\", \"isSexual\": true }"
+    bool startOnlyInBeds = SkyrimNetApi.GetConfigBool("Plugin_OStimNet", "tton.locationScan.startOnlyInBeds", false)
+    if(startOnlyInBeds)
+        furn = "bed"
+    endif
+
+    string json = "{ \"intent\": \"" + intent + "\", \"isSexual\": true, \"furniture\": \"" + furn + "\" }"
     int result = OStimNet.ShowConfirmationModal("StartNewSexAfterScan", main, secondary, json)
     bool earlyReturn = false
 
@@ -451,13 +456,20 @@ Event OnLocationScanResult(string eventName, string strArg, float numArg, Form s
     endif
 
     if(furn)
-        ObjectReference finalFurniture = TTON_OStimIntegration.FindSuitableFurniture(main[0], furn)
+        float furnRadius = 1200.0
+        if(startOnlyInBeds)
+            furnRadius = 3200.0
+        endif
+        ObjectReference finalFurniture = TTON_OStimIntegration.FindSuitableFurniture(main[0], furn, furnRadius)
         if(finalFurniture)
             TTON_Utils.MakeParticipantsWalkToFurniture(PapyrusUtil.MergeActorArray(main, secondary), finalFurniture)
+        elseif(startOnlyInBeds)
+            TTON_Debug.info("Location scan aborted: 'Start only in beds' is enabled and no suitable bed was found nearby.")
+            return
         endif
     endif
 
-    TTON_OStimIntegration.StartOstimSex(main, secondary, intent, none, scanReason, undressMode)
+    TTON_OStimIntegration.StartOstimSex(main, secondary, intent, none, scanReason, undressMode, !startOnlyInBeds)
 EndEvent
 
 Event OnGmSceneAdvanceFinished(string eventName, string strArg, float numArg, Form sender)

@@ -1992,8 +1992,10 @@ bool EvaluateLocationScan(
     if (baseCtx.is_discarded() || !baseCtx.is_object()) baseCtx = nlohmann::json::object();
 
     if (!baseCtx.contains("location")) baseCtx["location"] = "Unknown";
+    const bool startOnlyInBeds        = OStimNet::Config::GetSingleton().LocationScanStartOnlyInBeds();
     baseCtx["enableAggressiveIntent"] = OStimNet::Config::GetSingleton().EnableAggressiveIntent();
     baseCtx["playerSelectionChance"]  = playerSelectionChance;
+    baseCtx["startOnlyInBeds"]        = startOnlyInBeds;
     baseCtx["candidatesList"]         = std::move(candidatesList);
     baseCtx["initiatorsList"]         = std::move(initiatorsList);
     baseCtx["eventFilterUUIDs"]       = std::move(eventFilterUUIDs);
@@ -2020,13 +2022,13 @@ bool EvaluateLocationScan(
 
     // Helper that runs Step 4 (final consent, role combinations, activity, position)
     // once the 1–3 scene participants, intent, and furniture are selected.
-    auto runStep4 = [expectedEpoch, baseCtx, templateName, scanGen, fallbackToChat, makeIgnoreAction](
+    auto runStep4 = [expectedEpoch, baseCtx, templateName, scanGen, startOnlyInBeds, fallbackToChat, makeIgnoreAction](
                         const std::vector<CandidateSnap>& sceneSnaps,
                         const std::string& resolvedIntent,
                         const std::string& resolvedFurniture) {
         OStimNet::UI::AddEpochTask(
             expectedEpoch,
-            [sceneSnaps, resolvedIntent, resolvedFurniture, baseCtx, templateName, scanGen, fallbackToChat, makeIgnoreAction]() {
+            [sceneSnaps, resolvedIntent, resolvedFurniture, baseCtx, templateName, scanGen, startOnlyInBeds, fallbackToChat, makeIgnoreAction]() {
                 if (OStimNet::LocationScanService::GetSingleton().GetGeneration() != scanGen) {
                     SKSE::log::info("SkyrimNetDecisions::EvaluateLocationScan (Step 4): scan gen={} superseded, discarding", scanGen);
                     return;
@@ -2123,8 +2125,19 @@ bool EvaluateLocationScan(
                     if (s.isPlayer) hasPlayer = true;
                 }
 
-                std::string effectiveFurniture = ResolvePreStartFurniture(
-                    sceneSnaps.size(), resolvedFurniture, participantFIDs);
+                std::string effectiveFurniture;
+                if (startOnlyInBeds) {
+                    if (BuildSetupActivitiesArrayJson(participantFIDs, "bed", "sexual").empty()) {
+                        SKSE::log::info("SkyrimNetDecisions::EvaluateLocationScan (Step 4): startOnlyInBeds is enabled and 'bed' has 0 compatible scenes for {} participant(s); aborting scan",
+                                        sceneSnaps.size());
+                        OStimNet::FireModEvent("ostimnet_location_scan_result", "", 2.0f);
+                        return;
+                    }
+                    effectiveFurniture = "bed";
+                } else {
+                    effectiveFurniture = ResolvePreStartFurniture(
+                        sceneSnaps.size(), resolvedFurniture, participantFIDs);
+                }
                 const bool askUndress = CanAskUndressForActors(participantFIDs, hasPlayer, effectiveFurniture, resolvedIntent);
 
                 nlohmann::json step4Ctx       = baseCtx;
@@ -2277,7 +2290,7 @@ bool EvaluateLocationScan(
 
     auto step1CallbackHolder = std::make_shared<std::function<void(const char*, const char*, int)>>();
     *step1CallbackHolder = [step1CallbackHolder, expectedEpoch, snaps, baseCtx, step1ContextJson, templateName,
-                            scanGen, fallbackToChat, makeIgnoreAction, runStep4](
+                            scanGen, startOnlyInBeds, fallbackToChat, makeIgnoreAction, runStep4](
                                const char* answer, const char* resultJson, int success) {
         if (OStimNet::LocationScanService::GetSingleton().GetGeneration() != scanGen) {
             SKSE::log::info("SkyrimNetDecisions::EvaluateLocationScan Step 1 callback: scan gen={} superseded, discarding",
@@ -2334,12 +2347,16 @@ bool EvaluateLocationScan(
 
         OStimNet::UI::AddEpochTask(
             expectedEpoch,
-            [snaps, initiatorSnap, baseCtx, templateName, scanGen, fallbackToChat, makeIgnoreAction, runStep4]() {
+            [snaps, initiatorSnap, baseCtx, templateName, scanGen, startOnlyInBeds, fallbackToChat, makeIgnoreAction, runStep4]() {
                 if (OStimNet::LocationScanService::GetSingleton().GetGeneration() != scanGen) {
                     return;
                 }
 
                 auto* initiatorActor = RE::TESForm::LookupByID<RE::Actor>(initiatorSnap.formID);
+
+                nlohmann::json furnitureList = startOnlyInBeds
+                    ? nlohmann::json::array()
+                    : BuildFurnitureArrayJson(initiatorActor);
 
                 nlohmann::json partner1List    = nlohmann::json::array();
                 nlohmann::json step2Candidates = baseCtx["candidatesList"];
@@ -2356,15 +2373,15 @@ bool EvaluateLocationScan(
                 step2Ctx["initiatorName"]  = initiatorSnap.name;
                 step2Ctx["candidatesList"] = std::move(step2Candidates);
                 step2Ctx["partner1List"]   = std::move(partner1List);
-                step2Ctx["furnitureList"]  = BuildFurnitureArrayJson(initiatorActor);
+                step2Ctx["furnitureList"]  = std::move(furnitureList);
                 std::string step2ContextJson = step2Ctx.dump();
 
-                SKSE::log::info("SkyrimNetDecisions::EvaluateLocationScan Step 1 selected initiator='{}', queuing Step 2 (partner_1, intent, furniture)",
-                                initiatorSnap.name);
+                SKSE::log::info("SkyrimNetDecisions::EvaluateLocationScan Step 1 selected initiator='{}', queuing Step 2 (partner_1, intent{})",
+                                initiatorSnap.name, startOnlyInBeds ? ", bed-only" : ", furniture");
 
                 auto step2CallbackHolder = std::make_shared<std::function<void(const char*, const char*, int)>>();
                 *step2CallbackHolder = [step2CallbackHolder, snaps, initiatorSnap, step2Ctx, step2ContextJson,
-                                        templateName, scanGen, fallbackToChat, makeIgnoreAction, runStep4](
+                                        templateName, scanGen, startOnlyInBeds, fallbackToChat, makeIgnoreAction, runStep4](
                                            const char*, const char* step2ResultJson, int step2Success) {
                     if (OStimNet::LocationScanService::GetSingleton().GetGeneration() != scanGen) {
                         SKSE::log::info("SkyrimNetDecisions::EvaluateLocationScan Step 2 callback: scan gen={} superseded, discarding",
@@ -2399,7 +2416,9 @@ bool EvaluateLocationScan(
                     const auto& answers2          = parsed2["answers"];
                     std::string partner1Key       = GetChoiceAnswer(answers2, "partner_1", "none");
                     std::string resolvedIntent    = GetChoiceAnswer(answers2, "intent", "lustful");
-                    std::string resolvedFurniture = GetChoiceAnswer(answers2, "furniture", "floor");
+                    std::string resolvedFurniture = startOnlyInBeds
+                        ? std::string("bed")
+                        : GetChoiceAnswer(answers2, "furniture", "floor");
 
                     if (partner1Key == "none") {
                         SKSE::log::info("SkyrimNetDecisions::EvaluateLocationScan Step 2: partner_1='none', no scene started");

@@ -225,6 +225,10 @@ struct Config {
     bool LocationScanInDungeons() const;
     bool LocationScanInOther() const;  // unrecognised / no location
 
+    /// When true, location scans only run and start scenes when a bed is present
+    /// nearby, restricting scenes to beds only.
+    bool LocationScanStartOnlyInBeds() const;
+
     /// VK code for the manual location-scan hotkey. 0 means not configured.
     int LocationScanHotkey() const;
 

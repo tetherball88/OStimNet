@@ -12,7 +12,11 @@
         Evaluate whether a natural, believable intimate scene exists among the available characters.
         This scan simulates the sexual and romantic lives of NPCs independent of the player. NPCs do not initiate on their own in the game engine — this scan gives them agency to slip away together (or alone) even when `recent_events` only shows routine daily activity or ambient dialogue. The player cannot initiate here; they can only be desired and approached by others.
 
-        {{ render_template("helpers\\ostimnet_furniture_bit") }}
+        {% if startOnlyInBeds %}
+            Available furniture: `bed` (location scan scenes are restricted to nearby beds only).
+        {% else %}
+            {{ render_template("helpers\\ostimnet_furniture_bit") }}
+        {% endif %}
 
         Matching Logic:
         - Evidence (strongest to weakest):
@@ -23,7 +27,11 @@
         - Privacy & Time: Time of day is a soft modifier, not a gate — lovers or compatible characters can sneak away for a quick encounter even during daytime or work hours.{% if length(candidatesList) > 2 %} When other people are present at the location, available `bed` furniture implies private rooms that characters can step away to for discretion.{% endif %}
     {% elif step == 2 %}
         Initiator: {{ initiatorName }}
-        Evaluate who {{ initiatorName }} would plausibly approach or engage with right now (or whether {{ initiatorName }} engages in a solo scene), the sexual intent of the encounter, and which nearby furniture they would use.
+        {% if startOnlyInBeds %}
+            Evaluate who {{ initiatorName }} would plausibly approach or engage with right now (or whether {{ initiatorName }} engages in a solo scene) and the sexual intent of the encounter. The encounter will take place on a nearby `bed`.
+        {% else %}
+            Evaluate who {{ initiatorName }} would plausibly approach or engage with right now (or whether {{ initiatorName }} engages in a solo scene), the sexual intent of the encounter, and which nearby furniture they would use.
+        {% endif %}
         {% if playerSelectionChance == "never" %}
             DO NOT select the player character for any scene under any circumstances. Evaluate scenes strictly among available NPCs.
         {% elif playerSelectionChance == "reduced" %}

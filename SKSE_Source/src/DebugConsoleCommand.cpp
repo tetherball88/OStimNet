@@ -709,6 +709,7 @@ std::string BuildEffectiveConfigJson() {
         { "enableSpectators", cfg.EnableSpectators() },
         { "locationScanEnabled", cfg.LocationScanEnabled() },
         { "locationScanPlayerSelectionChance", cfg.LocationScanPlayerSelectionChance() },
+        { "locationScanStartOnlyInBeds", cfg.LocationScanStartOnlyInBeds() },
         { "pulloutEnabled", cfg.PulloutEnabled() },
         { "pulloutExcitementThreshold", cfg.PulloutExcitementThreshold() },
         { "afterglowEnabled", cfg.AfterglowEnabled() },

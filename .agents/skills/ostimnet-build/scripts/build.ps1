@@ -1,5 +1,5 @@
 param(
-    [ValidateSet("dll", "ui", "all")]
+    [ValidateSet("dll", "ui", "papyrus", "all")]
     [string]$Target = "dll",
 
     [ValidateSet("release", "debug")]
@@ -126,6 +126,43 @@ if ($Target -eq "ui" -or $Target -eq "all") {
 
         Write-Host "==> Building Magelight UI frontend (npm run build)..." -ForegroundColor Cyan
         npm run build
+        if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+        }
+    } finally {
+        Pop-Location
+    }
+}
+
+# 4. Papyrus scripts (.psc -> .pex via Pyro / skyrimse.ppj)
+if ($Target -eq "papyrus" -or $Target -eq "all") {
+    $ProjectFile = Join-Path $RepoRoot "skyrimse.ppj"
+    if (-not (Test-Path $ProjectFile)) {
+        Write-Error "Papyrus project file not found at '$ProjectFile'."
+        exit 1
+    }
+
+    $PyroExe = $null
+    $PyroCmd = Get-Command pyro -ErrorAction SilentlyContinue
+    if ($PyroCmd) {
+        $PyroExe = $PyroCmd.Source
+    } else {
+        $ExtCandidates = Get-ChildItem -Path (Join-Path $env:USERPROFILE ".vscode\extensions\joelday.papyrus-lang-vscode-*\pyro\pyro.exe") -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending
+        if ($ExtCandidates) {
+            $PyroExe = $ExtCandidates[0].FullName
+        }
+    }
+    if (-not $PyroExe -or -not (Test-Path $PyroExe)) {
+        Write-Error "Pyro executable not found on PATH or under '$env:USERPROFILE\.vscode\extensions\joelday.papyrus-lang-vscode-*\pyro\pyro.exe'."
+        exit 1
+    }
+
+    $GamePath = "E:\SteamLibrary\steamapps\common\Skyrim Special Edition"
+    Push-Location $RepoRoot
+    try {
+        Write-Host "==> Compiling Papyrus scripts (skyrimse.ppj via Pyro)..." -ForegroundColor Cyan
+        & $PyroExe -g sse --game-path $GamePath $ProjectFile
         if ($LASTEXITCODE -ne 0) {
             exit $LASTEXITCODE
         }
