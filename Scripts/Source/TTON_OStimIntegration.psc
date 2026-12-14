@@ -7,8 +7,8 @@ string Function BoolToJson(bool val) global
     return "0"
 EndFunction
 
-string Function BuildRagParamsJson(string mode, string furn, bool forceFurn, string activity, string intent, bool alreadySorted, bool isStart, bool isGroupJoin, int threadID) global
-    return "{\"mode\":\"" + mode + "\",\"furniture\":\"" + furn + "\",\"forceFurn\":" + BoolToJson(forceFurn) + ",\"activity\":\"" + activity + "\",\"intent\":\"" + intent + "\",\"alreadySorted\":" + BoolToJson(alreadySorted) + ",\"isStart\":" + BoolToJson(isStart) + ",\"isGroupJoin\":" + BoolToJson(isGroupJoin) + ",\"threadID\":" + threadID + "}"
+string Function BuildRagParamsJson(string mode, string furn, bool forceFurn, string activity, string intent, bool alreadySorted, bool isStart, bool isGroupJoin, int threadID, string danceType = "") global
+    return "{\"mode\":\"" + mode + "\",\"furniture\":\"" + furn + "\",\"forceFurn\":" + BoolToJson(forceFurn) + ",\"activity\":\"" + activity + "\",\"intent\":\"" + intent + "\",\"danceType\":\"" + danceType + "\",\"alreadySorted\":" + BoolToJson(alreadySorted) + ",\"isStart\":" + BoolToJson(isStart) + ",\"isGroupJoin\":" + BoolToJson(isGroupJoin) + ",\"threadID\":" + threadID + "}"
 EndFunction
 
 ; Starts a new OStim sexual scene using RAG scene search
@@ -250,7 +250,7 @@ EndFunction
 
 ; Starts a new OStim dancing thread (1-2 actors: solo or partner) using RAG scene search in "dance" mode.
 ; @returns Thread ID of the new scene, or -1 if failed
-int Function StartOStimDancing(Actor[] mainActors, Actor[] secondaryActors = none, string intent = "platonic", Actor initiator = none, string reasoning = "") global
+int Function StartOStimDancing(Actor[] mainActors, Actor[] secondaryActors = none, string intent = "platonic", Actor initiator = none, string reasoning = "", string danceType = "") global
     Actor[] actors = PapyrusUtil.MergeActorArray(mainActors, secondaryActors, true)
     if(!actors || actors.Length == 0)
         TTON_Debug.warn("StartOStimDancing: no valid actors provided. Aborting.")
@@ -296,9 +296,9 @@ int Function StartOStimDancing(Actor[] mainActors, Actor[] secondaryActors = non
         leadActor = actors[0]
     endif
 
-    TTON_Debug.info("StartOStimDancing: Starting dance scene with actors: " + actors + ", intent: " + intent)
+    TTON_Debug.info("StartOStimDancing: Starting dance scene with actors: " + actors + ", intent: " + intent + ", danceType: " + danceType)
     int ragStartGen = OStimNet.GetLocationGeneration()
-    string danceParams = BuildRagParamsJson("dance", "", false, "dancing", intent, true, true, false, -1)
+    string danceParams = BuildRagParamsJson("dance", "", false, "dancing", intent, true, true, false, -1, danceType)
     string newScene = OStimNet.SearchSceneRAG(actors, mainActors, leadActor, danceParams, reasoning)
     if(ragStartGen != OStimNet.GetLocationGeneration())
         TTON_Debug.info("StartOStimDancing: Player moved to another location during dance search. Canceling.")
@@ -549,7 +549,7 @@ Function OStimChangeIntent(Actor akActor, string newIntent, Actor[] newMainActor
 EndFunction
 
 ; Changes the animation scene of an ongoing OStim scene via RAG
-Function OStimChangeScene(Actor akActor, string intent, Actor requestor = none, string reasoning = "") global
+Function OStimChangeScene(Actor akActor, string intent, Actor requestor = none, string reasoning = "", string danceType = "") global
     int ThreadID = OActor.GetSceneID(akActor)
     if(ThreadID == -1 || !OThread.IsRunning(ThreadID))
         return
@@ -576,7 +576,7 @@ Function OStimChangeScene(Actor akActor, string intent, Actor requestor = none, 
         ragMode = "dance"
         ragActivity = "dancing"
     endif
-    string changeParams = BuildRagParamsJson(ragMode, furn, forceFurn, ragActivity, intent, true, false, false, ThreadID)
+    string changeParams = BuildRagParamsJson(ragMode, furn, forceFurn, ragActivity, intent, true, false, false, ThreadID, danceType)
     string sceneId = OStimNet.SearchSceneRAG(actors, mainActors, effectiveRequestor, changeParams, reasoning)
     if(!OThread.IsRunning(ThreadID))
         return

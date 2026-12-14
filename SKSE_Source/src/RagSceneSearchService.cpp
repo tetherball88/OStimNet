@@ -191,7 +191,8 @@ nlohmann::json BuildNavigatorConstraintsJson(
     const std::string& normalizedQuery,
     bool inferThreadFurniture,
     const std::string& currentSceneIdOverride,
-    bool slowStart = false) {
+    bool slowStart = false,
+    const std::string& danceType = "") {
     nlohmann::json constraints;
     constraints["mode"]                  = mode;
     constraints["threadId"]              = threadID;
@@ -213,6 +214,9 @@ nlohmann::json BuildNavigatorConstraintsJson(
     if (mode == "dance") {
         constraints["requiredTags"] = Config::GetSingleton().DanceRequiredTags();
         constraints["excludedTags"] = Config::GetSingleton().DanceExcludedTags();
+        if (!danceType.empty()) {
+            constraints["danceType"] = danceType;
+        }
     }
 
     if (threadID >= 0) {
@@ -233,10 +237,17 @@ std::string BuildActionDirectionHint(
     const std::string& mode,
     const std::string& activityCsv,
     const std::string& displayNamesJoined,
-    const std::vector<std::pair<std::string, std::string>>& nameAndSex) {
+    const std::vector<std::pair<std::string, std::string>>& nameAndSex,
+    const std::string& danceType = "") {
     if (nameAndSex.empty()) return {};
 
     if (mode == "dance") {
+        if (!danceType.empty()) {
+            if (nameAndSex.size() == 1) {
+                return nameAndSex[0].first + " dances (" + danceType + ") solo.";
+            }
+            return displayNamesJoined + " dance (" + danceType + ") together.";
+        }
         if (nameAndSex.size() == 1) {
             return nameAndSex[0].first + " dances solo.";
         }
@@ -503,13 +514,14 @@ std::string RagSceneSearchService::ExecuteNavigatorRagSearchOnGameThread(
     const std::vector<float>& queryVector,
     bool inferThreadFurniture,
     const std::string& currentSceneIdOverride,
-    bool slowStart) {
+    bool slowStart,
+    const std::string& danceType) {
     if (!ONavSearchSceneRAG || slotFormIDs.empty()) return {};
 
     const nlohmann::json constraints = BuildNavigatorConstraintsJson(
         slotFormIDs, sortActorsInNav, mode, furnitureType, forceFurniture,
         activity, intent, isFemDom, dominantSlots, initiatorSlot, threadID,
-        normalizedQuery, inferThreadFurniture, currentSceneIdOverride, slowStart);
+        normalizedQuery, inferThreadFurniture, currentSceneIdOverride, slowStart, danceType);
 
     const std::string constraintsStr = constraints.dump();
     const float* vecPtr              = queryVector.empty() ? nullptr : queryVector.data();
@@ -537,14 +549,15 @@ RagSceneSearchService::RagTopKResult RagSceneSearchService::ExecuteNavigatorRagT
     uint32_t maxCandidates,
     bool inferThreadFurniture,
     const std::string& currentSceneIdOverride,
-    bool slowStart) {
+    bool slowStart,
+    const std::string& danceType) {
     RagTopKResult out;
     if (!ONavSearchScenesTopKRAG || slotFormIDs.empty()) return out;
 
     const nlohmann::json constraints = BuildNavigatorConstraintsJson(
         slotFormIDs, sortActorsInNav, mode, furnitureType, forceFurniture,
         activity, intent, isFemDom, dominantSlots, initiatorSlot, threadID,
-        normalizedQuery, inferThreadFurniture, currentSceneIdOverride, slowStart);
+        normalizedQuery, inferThreadFurniture, currentSceneIdOverride, slowStart, danceType);
 
     const std::string constraintsStr = constraints.dump();
     const float* vecPtr              = queryVector.empty() ? nullptr : queryVector.data();
@@ -616,7 +629,8 @@ void RagSceneSearchService::ResolveTopKAndRerankOnGameThread(
     std::function<void(std::string chosenSceneId)> onResolvedOnGameThread,
     bool inferThreadFurniture,
     const std::string& currentSceneIdOverride,
-    bool slowStart) {
+    bool slowStart,
+    const std::string& danceType) {
     const auto tNavStart = std::chrono::steady_clock::now();
 
     // Backwards compatibility when running against an older OStimNavigator.dll without Top-K export.
@@ -624,7 +638,7 @@ void RagSceneSearchService::ResolveTopKAndRerankOnGameThread(
         std::string sceneId = ExecuteNavigatorRagSearchOnGameThread(
             slotFormIDs, sortActorsInNav, mode, furnitureType, forceFurniture,
             activity, intent, isFemDom, dominantSlots, initiatorSlot, threadID,
-            normalizedQuery, queryVector, inferThreadFurniture, currentSceneIdOverride, slowStart);
+            normalizedQuery, queryVector, inferThreadFurniture, currentSceneIdOverride, slowStart, danceType);
         const auto navUs = std::chrono::duration_cast<std::chrono::microseconds>(
             std::chrono::steady_clock::now() - tNavStart).count();
         const auto totalMs = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -643,7 +657,7 @@ void RagSceneSearchService::ResolveTopKAndRerankOnGameThread(
     RagTopKResult topK = ExecuteNavigatorRagTopKOnGameThread(
         slotFormIDs, slotNames, sortActorsInNav, mode, furnitureType, forceFurniture,
         activity, intent, isFemDom, dominantSlots, initiatorSlot, threadID,
-        normalizedQuery, queryVector, kMaxCandidates, inferThreadFurniture, currentSceneIdOverride, slowStart);
+        normalizedQuery, queryVector, kMaxCandidates, inferThreadFurniture, currentSceneIdOverride, slowStart, danceType);
 
     const auto navUs = std::chrono::duration_cast<std::chrono::microseconds>(
         std::chrono::steady_clock::now() - tNavStart).count();
@@ -1008,7 +1022,7 @@ RE::BSScript::LatentStatus RagSceneSearchService::SearchSceneLatent(
 
     const std::string formattedActorNames = FormatActorList(slotNames);
     const std::string actionDirectionHint = BuildActionDirectionHint(
-        params.mode, params.activity, formattedActorNames, nameAndSex);
+        params.mode, params.activity, formattedActorNames, nameAndSex, params.danceType);
 
     const bool slowStart =
         (params.mode == "sex" && params.isStart && !params.isGroupJoin &&
@@ -1042,10 +1056,10 @@ RE::BSScript::LatentStatus RagSceneSearchService::SearchSceneLatent(
     }
     SKSE::log::info(
         "RagSceneSearchService: start mode='{}' thread={} isStart={} isGroupJoin={} slowStart={} furn='{}'(force={}) "
-        "act='{}' intent='{}' slots=[{}]",
+        "act='{}' intent='{}' danceType='{}' slots=[{}]",
         params.mode, params.threadID, params.isStart, params.isGroupJoin, slowStart,
         params.furnitureType, params.forceFurniture,
-        params.activity, params.intent, slotSummary);
+        params.activity, params.intent, params.danceType, slotSummary);
 
     const auto tSearchStart        = std::chrono::steady_clock::now();
     const std::string modeCopy     = params.mode;
@@ -1053,18 +1067,19 @@ RE::BSScript::LatentStatus RagSceneSearchService::SearchSceneLatent(
     const bool        forceFurn    = params.forceFurniture;
     const std::string activityCopy = (params.mode == "care") ? params.activity : (params.mode == "dance" ? std::string("dancing") : std::string{});
     const std::string intentCopy   = params.intent;
+    const std::string danceTypeCopy = params.danceType;
     const int         threadID     = params.threadID;
 
     const std::string promptCtxStr = promptCtx.dump();
     auto resolveOnGameThread = [this, vm, stackID, expectedEpoch, slotFormIDs, slotNames,
-                                modeCopy, furnCopy, forceFurn, activityCopy, intentCopy,
+                                modeCopy, furnCopy, forceFurn, activityCopy, intentCopy, danceTypeCopy,
                                 isFemDom, dominantSlots, initiatorSlot, threadID, slowStart, tSearchStart,
                                 rerankBaseCtx = std::move(promptCtx)](
                                    std::string normQuery, std::vector<float> queryVec) mutable {
         UI::AddEpochTask(
             expectedEpoch,
             [this, vm, stackID, expectedEpoch, slotFormIDs, slotNames, modeCopy, furnCopy,
-             forceFurn, activityCopy, intentCopy, isFemDom, dominantSlots, initiatorSlot,
+             forceFurn, activityCopy, intentCopy, danceTypeCopy, isFemDom, dominantSlots, initiatorSlot,
              threadID, slowStart, tSearchStart, rerankBaseCtx = std::move(rerankBaseCtx),
              normQuery = std::move(normQuery), queryVec = std::move(queryVec)]() mutable {
                 ResolveTopKAndRerankOnGameThread(
@@ -1092,7 +1107,8 @@ RE::BSScript::LatentStatus RagSceneSearchService::SearchSceneLatent(
                     },
                     /*inferThreadFurniture=*/false,
                     /*currentSceneIdOverride=*/"",
-                    slowStart);
+                    slowStart,
+                    danceTypeCopy);
             });
     };
 

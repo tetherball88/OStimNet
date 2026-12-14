@@ -1,9 +1,11 @@
 {% set speakingNpc = decnpc(npc.UUID) %}
 {% set nearbyNPCsJson = get_nearby_actors_not_in_ostim(npc.UUID) %}
 {% set ostimPotentialParticipantsString = nearbyNPCsJson.actorsNameString %}
+{% set availableDanceTypes = ostimnet_available_dance_types(npc.UUID) %}
 {{speakingNpc.name}} initiates a DANCE scene (solo or partner dance, 1–2 participants max). Use when {{speakingNpc.name}} explicitly starts, proposes, or agrees to dance — NOT for sex (use StartNewSex) and NOT for hugs or kisses (use StartCareScene).
 {% if ostimPotentialParticipantsString != "" %}Available dance partners: {{ostimPotentialParticipantsString}}{% else %}Available dance partners: none (solo dance only){% endif %}
 Leave participant1 empty for a solo dance, or select a single partner for a classic/ballroom partner dance.
-Available intents: platonic = lively, celebratory, tavern, or friendly dancing with no romantic or sensual undertones; romantic = tender, graceful, affectionate partner or solo dancing; lustful = seductive, provocative, or sensual dancing driven by physical attraction; transactional = hired or paid dance performance in exchange for coin, tips, or favors.
+{% if availableDanceTypes != "" %}Available dance styles: {{availableDanceTypes}} (pick one for danceType if a specific style fits, or leave empty).
+{% endif %}Available intents: platonic = lively, celebratory, tavern, or friendly dancing with no romantic or sensual undertones; romantic = tender, graceful, affectionate partner or solo dancing; lustful = seductive, provocative, or sensual dancing driven by physical attraction; transactional = hired or paid dance performance in exchange for coin, tips, or favors.
 NEVER select {{speakingNpc.name}} as a partner for themselves.
 NEVER select bystanders or audience members who are only watching as dance partners.

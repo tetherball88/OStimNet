@@ -102,8 +102,8 @@ EndFunction
 ; Initiates a dedicated Dance OStim thread (1-2 actors: solo or partner).
 ;==========================================================================
 
-Function StartDanceActionExecute(Actor akActor, Actor participant1, string intent, Actor initiator, string reasoning)
-    TTON_Debug.debug("StartDanceActionExecute called with actor: " + TTON_Utils.GetActorName(akActor) + ", partner: " + TTON_Utils.GetActorName(participant1) + ", intent: " + intent + ", initiator: " + TTON_Utils.GetActorName(initiator) + ", reasoning: " + reasoning)
+Function StartDanceActionExecute(Actor akActor, Actor participant1, string intent, Actor initiator, string reasoning, string danceType = "")
+    TTON_Debug.debug("StartDanceActionExecute called with actor: " + TTON_Utils.GetActorName(akActor) + ", partner: " + TTON_Utils.GetActorName(participant1) + ", intent: " + intent + ", initiator: " + TTON_Utils.GetActorName(initiator) + ", danceType: " + danceType + ", reasoning: " + reasoning)
     if(TTON_Utils.IsSexLabInCharge())
         TTON_Debug.warn("OStimNet is disabled while SkyrimNet_SexLab has control of player scenes.")
         return
@@ -143,7 +143,7 @@ Function StartDanceActionExecute(Actor akActor, Actor participant1, string inten
 
     TTON_Utils.SetActorsPending(actors, true)
 
-    string json = "{ \"activity\": \"dancing\", \"intent\": \"" + intent + "\", \"isSexual\": false, \"threadType\": \"dance\" }"
+    string json = "{ \"activity\": \"dancing\", \"intent\": \"" + intent + "\", \"danceType\": \"" + danceType + "\", \"isSexual\": false, \"threadType\": \"dance\" }"
     int result = OStimNet.ShowConfirmationModal("StartDance", mainActors, secondaryActors, json)
     bool earlyReturn = result == -1 || result == 1 || result == 2
     if(earlyReturn)
@@ -155,12 +155,15 @@ Function StartDanceActionExecute(Actor akActor, Actor participant1, string inten
     Actor player = TTON_JData.GetPlayer()
     ; Solo dance or 2-person dance where player is the sole responder (already confirmed in modal): start immediately.
     if(actors.Length == 1 || (actors.Length == 2 && secondaryActors.Length == 1 && secondaryActors[0] == player && intent != "transactional"))
-        TTON_OStimIntegration.StartOStimDancing(mainActors, secondaryActors, intent, effectiveInitiator, reasoning)
+        TTON_OStimIntegration.StartOStimDancing(mainActors, secondaryActors, intent, effectiveInitiator, reasoning, danceType)
     else
         Debug.Notification("Finalizing dance scene details before starting...")
         string evalId = "eval_" + Utility.RandomInt(0, 999999)
         int startGen = OStimNet.GetLocationGeneration()
         StorageUtil.SetIntValue(none, "TTON_EvalGen_" + evalId, startGen)
+        if(danceType != "")
+            StorageUtil.SetStringValue(none, "TTON_EvalDanceType_" + evalId, danceType)
+        endif
         OStimNet.EvaluateNonSexualScene(actors, "dancing", intent, effectiveInitiator, evalId, reasoning)
     endif
 EndFunction
@@ -170,7 +173,7 @@ EndFunction
 ; Switches the ongoing Dance OStim animation to a different dance move/style.
 ;==========================================================================
 
-Function ChangeDanceActionExecute(Actor akActor, Actor initiator, string reasoning)
+Function ChangeDanceActionExecute(Actor akActor, Actor initiator, string reasoning, string danceType = "")
     if(!initiator)
         initiator = akActor
     endif
@@ -199,7 +202,7 @@ Function ChangeDanceActionExecute(Actor akActor, Actor initiator, string reasoni
 
     Actor[] allActors = OThread.GetActors(ThreadID)
     Actor[] secondaryActors = PapyrusUtil.RemoveActor(allActors, initiator)
-    string json = "{ \"isSexual\": false, \"threadType\": \"dance\" }"
+    string json = "{ \"isSexual\": false, \"threadType\": \"dance\", \"danceType\": \"" + danceType + "\" }"
     int result = OStimNet.ShowConfirmationModal("ChangeDance", OActorUtil.ToArray(initiator), secondaryActors, json)
 
     if(result == -1 || result == 1 || result == 2)
@@ -207,7 +210,7 @@ Function ChangeDanceActionExecute(Actor akActor, Actor initiator, string reasoni
         return
     endif
 
-    TTON_OStimIntegration.OStimChangeScene(akActor, OStimNet.GetThreadIntent(ThreadID), initiator, reasoning)
+    TTON_OStimIntegration.OStimChangeScene(akActor, OStimNet.GetThreadIntent(ThreadID), initiator, reasoning, danceType)
 EndFunction
 
 ;==========================================================================

@@ -15,6 +15,10 @@ parameterMapping:
   - type: dynamic
     name: reasoning
     description: Describe the new dance move, routine, or style being initiated or agreed to in 1 short sentence.
+  - type: dynamic
+    name: danceType
+    description: Optional new dance style chosen from the available dance styles listed in the description. Leave empty if none specified.
+    optional: true
 enabled: true
 eligibilityRules:
   - conditions:

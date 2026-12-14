@@ -74,7 +74,8 @@ namespace OStimNet {
             const std::string& furnitureStr,
             const std::string& excludedNamesStr,
             const std::string& intentStr,
-            const std::string& threadTypeStr) {
+            const std::string& threadTypeStr,
+            const std::string& danceTypeStr) {
             ActionDisplayInfo info;
             const bool hasFurniture = !furnitureStr.empty() && furnitureStr != "floor" && furnitureStr != "none";
             const bool isDance = (threadTypeStr == "dance");
@@ -134,6 +135,7 @@ namespace OStimNet {
                     info.message = mainActorList + " wants to dance with " + secondaryActorList + ".";
                 }
                 info.message += "\nDo you accept this?";
+                AppendDetailLine(info.detailsText, "Dance Style", danceTypeStr);
                 AppendDetailLine(info.detailsText, "Intent", intentStr);
                 return info;
             }
@@ -146,6 +148,7 @@ namespace OStimNet {
                     info.message += " with " + secondaryActorList;
                 }
                 info.message += ".";
+                AppendDetailLine(info.detailsText, "Dance Style", danceTypeStr);
                 return info;
             }
 
@@ -413,6 +416,7 @@ namespace OStimNet {
         std::string positionsStr;
         std::string furnitureStr;
         std::string excludedNamesStr;
+        std::string danceTypeStr;
 
         if (paramsJson && paramsJson[0] != '\0') {
             auto j = nlohmann::json::parse(paramsJson, nullptr, /*exceptions=*/false);
@@ -444,6 +448,9 @@ namespace OStimNet {
                 }
                 if (j.contains("furniture") && j["furniture"].is_string()) {
                     furnitureStr = j["furniture"].get<std::string>();
+                }
+                if (j.contains("danceType") && j["danceType"].is_string()) {
+                    danceTypeStr = j["danceType"].get<std::string>();
                 }
                 if (j.contains("excluded") && j["excluded"].is_array()) {
                     std::vector<RE::Actor*> excludedActors;
@@ -603,7 +610,8 @@ namespace OStimNet {
             furnitureStr,
             excludedNamesStr,
             intentStr,
-            threadTypeStr);
+            threadTypeStr,
+            danceTypeStr);
 
         UI::ModalRequest req;
         req.modalType = "generic";

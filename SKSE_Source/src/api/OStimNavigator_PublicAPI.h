@@ -355,6 +355,7 @@ inline bool (*ONavIsDanceScene)(const char* sceneId) = nullptr;
 inline bool (*ONavHasDanceScenes)() = nullptr;
 inline bool (*ONavSceneMatchesDanceFilter)(const char* sceneId, const char* requiredTagsCsv, const char* excludedTagsCsv) = nullptr;
 inline bool (*ONavHasMatchingDanceScenes)(const char* requiredTagsCsv, const char* excludedTagsCsv) = nullptr;
+inline const char* (*ONavGetMatchingDanceTypes)(const char* requiredTagsCsv, const char* excludedTagsCsv, uint32_t actorCount, const char* excludeSceneId) = nullptr;
 #endif
 
 /**
@@ -472,6 +473,9 @@ inline bool ONavFindFunctions() {
 
     ONavHasMatchingDanceScenes = reinterpret_cast<bool(*)(const char*, const char*)>(
         GetProcAddress(hDLL, "ONavHasMatchingDanceScenes"));
+
+    ONavGetMatchingDanceTypes = reinterpret_cast<const char*(*)(const char*, const char*, uint32_t, const char*)>(
+        GetProcAddress(hDLL, "ONavGetMatchingDanceTypes"));
 
     return ONavBuildSceneDescription != nullptr;
 }

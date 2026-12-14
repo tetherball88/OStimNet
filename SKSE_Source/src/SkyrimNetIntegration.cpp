@@ -116,6 +116,37 @@ bool HasInstalledDanceScenes() {
     return false;
 }
 
+std::vector<std::string> GetInstalledDanceTypes(uint32_t actorCount, const std::string& excludeSceneId) {
+    std::vector<std::string> out;
+    if (!ONavGetMatchingDanceTypes) return out;
+    const auto& cfg = OStimNet::Config::GetSingleton();
+    const char* raw = ONavGetMatchingDanceTypes(
+        cfg.DanceRequiredTags().c_str(),
+        cfg.DanceExcludedTags().c_str(),
+        actorCount,
+        excludeSceneId.c_str());
+    if (!raw || raw[0] == '\0') return out;
+    auto parsed = nlohmann::json::parse(raw, nullptr, /*allow_exceptions=*/false);
+    if (!parsed.is_array()) return out;
+    out.reserve(parsed.size());
+    for (const auto& item : parsed) {
+        if (item.is_string()) {
+            const std::string s = item.get<std::string>();
+            if (!s.empty()) out.push_back(s);
+        }
+    }
+    return out;
+}
+
+std::string JoinDanceTypesCsv(const std::vector<std::string>& types) {
+    std::string out;
+    for (size_t i = 0; i < types.size(); ++i) {
+        if (i > 0) out += ", ";
+        out += types[i];
+    }
+    return out;
+}
+
 std::string ComputeThreadPaceTier(int threadID, ThreadType threadType) {
     if (threadType != ThreadType::Sexual || !g_ostimThreadInterface) return "";
     uint32_t uid = static_cast<uint32_t>(threadID);
@@ -555,6 +586,30 @@ void Register() {
             if (store.IsUndressing(threadID)) return "unavailable";
             return OStimNet::ConfirmationModal::GetSingleton().IsOnCooldown("ChangeDance", actor)
                 ? "unavailable" : "available";
+        });
+
+    RegisterDecorator(
+        "ostimnet_available_dance_types",
+        "Returns a comma-separated list of installed dance styles/types matching current dance filter settings (e.g. 'bachata, ballet, foxtrot, salsa, tango, waltz'), or empty string if none.",
+        [](RE::Actor*) -> std::string {
+            return JoinDanceTypesCsv(GetInstalledDanceTypes(0, ""));
+        });
+
+    RegisterDecorator(
+        "ostimnet_switchable_dance_types",
+        "Returns a comma-separated list of installed dance styles/types available to switch to for this actor's current Dance thread (matching actor count, excluding single-scene current styles).",
+        [](RE::Actor* actor) -> std::string {
+            if (!actor) return "";
+            auto& store = OStimNet::ThreadDataStore::GetSingleton();
+            const int threadID = store.GetActorThreadID(actor->GetFormID());
+            if (threadID == -1 || store.GetThreadType(threadID) != ThreadType::Dance) return "";
+            const uint32_t actorCount = static_cast<uint32_t>(store.GetActorFormIDs(threadID).size());
+            const std::string curScene = store.GetLastSceneID(threadID);
+            auto types = GetInstalledDanceTypes(actorCount, curScene);
+            if (types.empty()) {
+                types = GetInstalledDanceTypes(actorCount, "");
+            }
+            return JoinDanceTypesCsv(types);
         });
 
     RegisterDecorator(

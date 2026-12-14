@@ -21,6 +21,7 @@ struct RagSearchRequestParams {
     bool                    forceFurniture = false;
     std::string             activity;       // used by "care" mode (e.g. "kissing", "hugging")
     std::string             intent;
+    std::string             danceType;      // optional dance style filter (e.g. "waltz", "foxtrot")
     std::vector<RE::Actor*> mainActors;
     RE::Actor*              initiator = nullptr;
     std::string             reasoning;
@@ -144,7 +145,8 @@ private:
         const std::vector<float>& queryVector,
         bool inferThreadFurniture = false,
         const std::string& currentSceneIdOverride = "",
-        bool slowStart = false);
+        bool slowStart = false,
+        const std::string& danceType = "");
 
     RagTopKResult ExecuteNavigatorRagTopKOnGameThread(
         const std::vector<uint32_t>& slotFormIDs,
@@ -164,7 +166,8 @@ private:
         uint32_t maxCandidates,
         bool inferThreadFurniture = false,
         const std::string& currentSceneIdOverride = "",
-        bool slowStart = false);
+        bool slowStart = false,
+        const std::string& danceType = "");
 
     void ResolveTopKAndRerankOnGameThread(
         UI::SessionEpoch expectedEpoch,
@@ -187,7 +190,8 @@ private:
         std::function<void(std::string chosenSceneId)> onResolvedOnGameThread,
         bool inferThreadFurniture = false,
         const std::string& currentSceneIdOverride = "",
-        bool slowStart = false);
+        bool slowStart = false,
+        const std::string& danceType = "");
 
     mutable std::mutex                             m_mutex;
     std::unordered_map<int, PostUndressPrefetch>   m_postUndressPrefetches;

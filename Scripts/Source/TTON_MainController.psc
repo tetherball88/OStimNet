@@ -312,12 +312,14 @@ Event OnNonSexEvaluationFinished(string eventName, string strArg, float numArg, 
     Actor[] main = OStimNet.JsonGetActorArray(strArg, "main")
     Actor[] secondary = OStimNet.JsonGetActorArray(strArg, "secondary")
     if(activity == "dancing")
+        string danceType = StorageUtil.GetStringValue(none, "TTON_EvalDanceType_" + evalId, "")
+        StorageUtil.UnsetStringValue(none, "TTON_EvalDanceType_" + evalId)
         if(main.Length == 0 && secondary.Length == 0)
             TTON_Debug.warn("Non-sex evaluation finished (dance): missing actors.")
             FreeParticipantsOnCancelOrReject(strArg)
             return
         endif
-        TTON_OStimIntegration.StartOStimDancing(main, secondary, intent, initiator, reason)
+        TTON_OStimIntegration.StartOStimDancing(main, secondary, intent, initiator, reason, danceType)
         return
     endif
 

@@ -682,6 +682,7 @@ static void RegisterLatentFixed(RE::BSScript::IVirtualMachine* vm,
                 params.forceFurniture = readBoolField(j, "forceFurn", false);
                 params.activity       = ToLower(j.value("activity", std::string("")).c_str());
                 params.intent         = ToLower(j.value("intent", std::string("")).c_str());
+                params.danceType      = ToLower(j.value("danceType", std::string("")).c_str());
                 params.isStart        = readBoolField(j, "isStart", false);
                 params.isGroupJoin    = readBoolField(j, "isGroupJoin", false);
                 params.threadID       = j.value("threadID", -1);

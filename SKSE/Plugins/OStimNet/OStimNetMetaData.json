@@ -15211,10 +15211,108 @@
             "doggystyle"
         ]
     },
+    "gunslicer2pdancedoggy": {
+        "intent": "",
+        "positions": [],
+        "danceTypes": [
+            "strip"
+        ]
+    },
+    "gunslicer2pdancestandinggotogrinding": {
+        "intent": "",
+        "positions": [],
+        "danceTypes": [
+            "strip"
+        ]
+    },
+    "gunslicer2pdancestandingholding": {
+        "intent": "",
+        "positions": [],
+        "danceTypes": [
+            "strip"
+        ]
+    },
+    "gunslicer2pdancestandingintro": {
+        "intent": "",
+        "positions": [],
+        "danceTypes": [
+            "strip"
+        ]
+    },
+    "gunslicer2pdancestandingintrofacingaway": {
+        "intent": "",
+        "positions": [],
+        "danceTypes": [
+            "strip"
+        ]
+    },
+    "gunslicer2pdancestandingintrogotoshowoff": {
+        "intent": "",
+        "positions": [],
+        "danceTypes": [
+            "strip"
+        ]
+    },
+    "gunslicer2pdancestandingintroshowoff": {
+        "intent": "",
+        "positions": [],
+        "danceTypes": [
+            "strip"
+        ]
+    },
+    "gunslicer2pdancestandingintrotwerk": {
+        "intent": "",
+        "positions": [],
+        "danceTypes": [
+            "twerk"
+        ]
+    },
     "gunslicer2pvampire": {
         "intent": "",
         "positions": [
             "cowgirl"
+        ]
+    },
+    "gunslicer3pdancestandinginbetween": {
+        "intent": "",
+        "positions": [],
+        "danceTypes": [
+            "strip"
+        ]
+    },
+    "gunslicer3pdancestandingintro": {
+        "intent": "",
+        "positions": [],
+        "danceTypes": [
+            "strip"
+        ]
+    },
+    "gunslicer3pdancestandingintroshowoff": {
+        "intent": "",
+        "positions": [],
+        "danceTypes": [
+            "strip"
+        ]
+    },
+    "gunslicerchair2pdanceintro": {
+        "intent": "",
+        "positions": [],
+        "danceTypes": [
+            "strip"
+        ]
+    },
+    "gunslicerchair2pdanceintrostanding": {
+        "intent": "",
+        "positions": [],
+        "danceTypes": [
+            "strip"
+        ]
+    },
+    "gunslicerchair2pdanceintrotwerk": {
+        "intent": "",
+        "positions": [],
+        "danceTypes": [
+            "twerk"
         ]
     },
     "gunslicerchair2plapdancegrinding": {
@@ -15233,36 +15331,55 @@
         "intent": "",
         "positions": [
             "lap"
+        ],
+        "danceTypes": [
+            "lapdance"
         ]
     },
     "gunslicerchair2plapdanceintrobendover": {
         "intent": "",
         "positions": [
             "lap"
+        ],
+        "danceTypes": [
+            "lapdance"
         ]
     },
     "gunslicerchair2plapdanceintrofrontal": {
         "intent": "",
         "positions": [
             "lap"
+        ],
+        "danceTypes": [
+            "lapdance"
         ]
     },
     "gunslicerchair2plapdanceintroshowoff": {
         "intent": "",
         "positions": [
             "lap"
+        ],
+        "danceTypes": [
+            "lapdance"
         ]
     },
     "gunslicerchair2plapdanceintrotouchself": {
         "intent": "",
         "positions": [
             "lap"
+        ],
+        "danceTypes": [
+            "lapdance"
         ]
     },
     "gunslicerchair2plapdanceintrotwerk": {
         "intent": "",
         "positions": [
             "lap"
+        ],
+        "danceTypes": [
+            "lapdance",
+            "twerk"
         ]
     },
     "gunslicerchair2plapdancesmothering": {
@@ -15281,6 +15398,9 @@
         "intent": "",
         "positions": [
             "lap"
+        ],
+        "danceTypes": [
+            "lapdance"
         ]
     },
     "gunslicerchair2plapdancesquattinghandjob": {
@@ -15293,6 +15413,58 @@
         "intent": "",
         "positions": [
             "lap"
+        ],
+        "danceTypes": [
+            "lapdance"
+        ]
+    },
+    "gunslicertable2pdanceintro": {
+        "intent": "",
+        "positions": [],
+        "danceTypes": [
+            "strip"
+        ]
+    },
+    "gunslicertable2pdanceintroallfours": {
+        "intent": "",
+        "positions": [],
+        "danceTypes": [
+            "strip"
+        ]
+    },
+    "gunslicertable2pdanceintrostandup": {
+        "intent": "",
+        "positions": [],
+        "danceTypes": [
+            "strip"
+        ]
+    },
+    "gunslicertable2pdanceintrotwerk": {
+        "intent": "",
+        "positions": [],
+        "danceTypes": [
+            "twerk"
+        ]
+    },
+    "gunslicerwall2pdanceintro": {
+        "intent": "",
+        "positions": [],
+        "danceTypes": [
+            "strip"
+        ]
+    },
+    "gunslicerwall2pdanceintrofacingaway": {
+        "intent": "",
+        "positions": [],
+        "danceTypes": [
+            "strip"
+        ]
+    },
+    "gunslicerwall2pdanceintrofacingawaystretch": {
+        "intent": "",
+        "positions": [],
+        "danceTypes": [
+            "strip"
         ]
     },
     "hal_floatingmagicsex": {
@@ -23359,10 +23531,27 @@
             "idle"
         ]
     },
+    "shadowmanballroombachata-1": {
+        "intent": "",
+        "positions": [],
+        "danceTypes": [
+            "bachata"
+        ]
+    },
     "shadowmanballroombachata-2": {
         "intent": "",
         "positions": [
             "standing"
+        ],
+        "danceTypes": [
+            "bachata"
+        ]
+    },
+    "shadowmanballroomballet-1": {
+        "intent": "",
+        "positions": [],
+        "danceTypes": [
+            "ballet"
         ]
     },
     "shadowmanballroomballet-2": {
@@ -23371,10 +23560,24 @@
             "standing"
         ]
     },
+    "shadowmanballroomsalsa1-1": {
+        "intent": "",
+        "positions": [],
+        "danceTypes": [
+            "salsa"
+        ]
+    },
     "shadowmanballroomsalsa1-2": {
         "intent": "",
         "positions": [
             "standing"
+        ]
+    },
+    "shadowmanballroomslowfox-1": {
+        "intent": "",
+        "positions": [],
+        "danceTypes": [
+            "foxtrot"
         ]
     },
     "shadowmanballroomslowfox-2": {
@@ -23383,16 +23586,37 @@
             "standing"
         ]
     },
+    "shadowmanballroomslowwaltz-1": {
+        "intent": "",
+        "positions": [],
+        "danceTypes": [
+            "waltz"
+        ]
+    },
     "shadowmanballroomslowwaltz-2": {
         "intent": "",
         "positions": [
             "standing"
         ]
     },
+    "shadowmanballroomtango-1": {
+        "intent": "",
+        "positions": [],
+        "danceTypes": [
+            "tango"
+        ]
+    },
     "shadowmanballroomtango-2": {
         "intent": "",
         "positions": [
             "standing"
+        ]
+    },
+    "shadowmanballroomvienese-1": {
+        "intent": "",
+        "positions": [],
+        "danceTypes": [
+            "waltz"
         ]
     },
     "shadowmanballroomvienese-2": {
