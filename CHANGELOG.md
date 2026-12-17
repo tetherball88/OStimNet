@@ -1,5 +1,24 @@
 # Changelog
 
+## v2.11.0
+
+### Added
+
+- **Dance Scenes (`StartDance`, `ChangeDance`)** — Added full support for non-sexual solo and partner dance scenes:
+  - Characters can start solo or partner dances, switch dance styles, rhythms, or moves mid-dance (including adjusting to changing music), and end dances cleanly via `StopSex`.
+  - Automatically scans installed dance packs for available `danceType` styles via **OStim Navigator v2.6.0+** so NPCs can pick and switch between installed dance styles, plus bundled descriptions and metadata for `OBallroom Dancing`.
+  - Added a new **Dance** settings category (`Player dance duration`, `NPC dance duration`, `Required dance tags`, `Excluded dance tags`, `Block undressing while dancing`, and `Restrict navigation to dance scenes`) alongside confirmation toggles under *Action Confirmations* (`Confirm: Start dance`, `Confirm: Change dance move`).
+  - **Updated requirements:** Requires **OStim Navigator v2.6.0+**.
+- **Escalate to Sex (`EscalateToSex`)** — Added a dedicated action for seamlessly escalating an ongoing non-platonic (`romantic`, `lustful`, or `transactional`) partner **dance** or **affectionate care scene** (hug/kiss) directly into sex with a chosen sexual intent (never offered on platonic or solo scenes), automatically lifting dance clothing locks and adding a `Confirm: Escalate to sex` toggle under *Action Confirmations*.
+- **Start Only in Beds (Location Scan)** — Added a **Start only in beds** toggle under *Location Scan* settings (off by default). When enabled, location scans only run and start scenes when a bed is nearby and restrict scenes to beds rather than floor or other furniture.
+- **External Spectator Suppression API** — Added `ostimnet_suppress_spectator` and `ostimnet_release_spectator` mod events (ref-counted per source tag) allowing companion mods to suppress spectator recruitment and `SpectatorOfSex` availability for specific actors, automatically evicting them if they are already spectating.
+
+### Changed
+
+- **External Thread Setup Modal Default Intent** — The external thread setup modal now defaults its intent selection to *Let AI Decide*.
+
+---
+
 ## v2.10.3
 
 ### Fixed
