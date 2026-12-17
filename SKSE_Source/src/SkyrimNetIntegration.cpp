@@ -614,8 +614,8 @@ void Register() {
 
     RegisterDecorator(
         "is_escalate_to_sex_available",
-        "Returns 'available' if this actor is currently in a non-sexual Care or Dance OStim scene and can "
-        "escalate it into a sexual encounter. Returns 'unavailable' otherwise.",
+        "Returns 'available' if this actor is currently in a non-platonic (romantic/lustful/transactional) "
+        "partner Care or Dance OStim scene and can escalate it into a sexual encounter. Returns 'unavailable' otherwise.",
         [](RE::Actor* actor) -> std::string {
             if (!actor) return "unavailable";
             if (IsNotInOngoingEncounter(actor, "is_escalate_to_sex_available")) return "unavailable";
@@ -627,6 +627,11 @@ void Register() {
             if (threadID == -1) return "unavailable";
             const ThreadType tt = store.GetThreadType(threadID);
             if (tt != ThreadType::Care && tt != ThreadType::Dance) return "unavailable";
+            if (store.GetActorFormIDs(threadID).size() < 2) return "unavailable";
+            const Intent intent = store.GetIntent(threadID);
+            if (intent != Intent::Romantic && intent != Intent::Lustful && intent != Intent::Transactional) {
+                return "unavailable";
+            }
             if (store.IsUndressing(threadID)) return "unavailable";
             return OStimNet::ConfirmationModal::GetSingleton().IsOnCooldown("EscalateToSex", actor)
                 ? "unavailable" : "available";

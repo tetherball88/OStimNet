@@ -15,7 +15,8 @@
 {% if is_invite_to_your_sex_available(npc.UUID) == "available" -%}
 {% set _items = append(_items, "invite a nearby person to join") -%}
 {% endif -%}
-{% if is_escalate_to_sex_available(npc.UUID) == "available" -%}
+{% set _canEscalate = is_escalate_to_sex_available(npc.UUID) == "available" -%}
+{% if _canEscalate -%}
 {% if _tt == "dance" -%}
 {% set _items = append(_items, "escalate the ongoing dance into sex") -%}
 {% else -%}
@@ -35,9 +36,9 @@
 {% endif -%}
 {% endif -%}
 {% if _tt == "dance" -%}
-Actions to manage the ongoing dance (trigger whenever you OR your partner switches dance moves/styles, escalates into sex, or stops dancing)
+Actions to manage the ongoing dance (trigger whenever you OR your partner switches dances{% if _canEscalate %}, escalates into sex,{% endif %} or stops dancing)
 {%- else if _tt == "care" -%}
-Actions to manage the ongoing affectionate moment (escalate into sex or end the embrace/kiss)
+Actions to manage the ongoing affectionate moment ({% if _canEscalate %}escalate into sex or {% endif %}end the embrace/kiss)
 {%- else -%}
 Actions to manage ongoing sex (trigger whenever you OR your partner initiates, requests, or narrates a physical change that differs from the current animation and you go along with it — the in-game animation will not change otherwise)
 {%- endif -%}{% if length(_items) > 0 %} — {% for item in _items %}{% if loop.index > 0 %}; {% endif %}{{ item }}{% endfor %}{% endif %}

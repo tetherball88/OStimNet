@@ -237,6 +237,12 @@ Function EscalateToSexExecute(Actor akActor, string intent, string reasoning)
         return
     endif
 
+    string currentIntent = OStimNet.GetThreadIntent(ThreadID)
+    if(currentIntent != "romantic" && currentIntent != "lustful" && currentIntent != "transactional")
+        TTON_Debug.warn("EscalateToSex: thread " + ThreadID + " intent '" + currentIntent + "' is not eligible for escalation.")
+        return
+    endif
+
     if(OStimNet.IsThreadUndressing(ThreadID))
         TTON_Debug.warn("EscalateToSex: cannot escalate during undressing.")
         return
