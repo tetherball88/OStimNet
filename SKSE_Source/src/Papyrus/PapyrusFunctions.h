@@ -272,6 +272,11 @@ static void RegisterLatentFixed(RE::BSScript::IVirtualMachine* vm,
     void AddSpectator(RE::StaticFunctionTag*, RE::Actor* spectator, int32_t threadID, RE::Actor* target) {
         if (!spectator) return;
         RE::FormID spectatorID = spectator->GetFormID();
+        if (OStimNet::ThreadRegistry::GetSingleton().IsSpectatorSuppressed(spectatorID)) {
+            SKSE::log::info("PapyrusFunctions: AddSpectator skipped for 0x{:08X} thread={} (externally suppressed)",
+                spectatorID, threadID);
+            return;
+        }
 
         RE::FormID targetID = 0;
         if (target) {

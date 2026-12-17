@@ -825,6 +825,11 @@ void Register() {
 
             // Active thread check — only Sexual and Dance threads can be spectated (not brief Care hugs).
             auto& store = OStimNet::ThreadDataStore::GetSingleton();
+            if (store.IsSpectatorSuppressed(actor->GetFormID())) {
+                SKSE::log::trace("is_spectate_sex_available: actor '{}' (0x{:08X}) -> unavailable (externally suppressed)",
+                    actorName ? actorName : "(unnamed)", actor->GetFormID());
+                return "unavailable";
+            }
             bool hasSpectatable = false;
             for (const auto& sc : store.GetActiveScenes()) {
                 const ThreadType tt = store.GetThreadType(sc.threadID);

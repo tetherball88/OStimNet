@@ -10,8 +10,7 @@ parameterMapping:
     description: Speaker Actor parameter (triggering entity)
   - type: dynamic
     name: intent
-    description: Desired sexual intent — romantic|lustful|transactional|dom|aggressive. Leave empty to let evaluation decide from context.
-    optional: true
+    description: Desired sexual intent — romantic|lustful|transactional|dom|aggressive.
   - type: dynamic
     name: reasoning
     description: Short 1-2 sentence description of how the ongoing dance or affectionate moment is escalating into sex and what sexual act/position is being initiated.

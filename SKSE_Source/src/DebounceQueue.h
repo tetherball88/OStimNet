@@ -653,6 +653,7 @@ private:
             foundThisScan.insert(candidateID);
 
             if (ThreadRegistry::GetSingleton().IsSpectatorAlreadyNotified(candidateID)) continue;
+            if (ThreadRegistry::GetSingleton().IsSpectatorSuppressed(candidateID)) continue;
 
             for (const auto& [tid, threadActor] : threadActors) {
                 if (!HasSpectatorRelationship(actor, threadActor)) continue;

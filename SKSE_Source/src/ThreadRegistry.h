@@ -1006,6 +1006,37 @@ public:
         _alreadyNotified.insert(spectatorID);
     }
 
+    // Marks an actor as externally suppressed from spectator recruitment/actions
+    // under the given sourceTag (ref-counted per tag so independent mods never collide).
+    void SuppressSpectator(RE::FormID actorID, const std::string& sourceTag = "") {
+        if (actorID == 0) return;
+        std::lock_guard<std::recursive_mutex> lock(_mutex);
+        _suppressedSpectators[actorID].insert(sourceTag.empty() ? "default" : sourceTag);
+    }
+
+    // Releases external spectator suppression for an actor (specific sourceTag, or all tags if empty).
+    void ReleaseSpectator(RE::FormID actorID, const std::string& sourceTag = "") {
+        if (actorID == 0) return;
+        std::lock_guard<std::recursive_mutex> lock(_mutex);
+        auto it = _suppressedSpectators.find(actorID);
+        if (it == _suppressedSpectators.end()) return;
+        if (sourceTag.empty()) {
+            _suppressedSpectators.erase(it);
+        } else {
+            it->second.erase(sourceTag);
+            if (it->second.empty()) {
+                _suppressedSpectators.erase(it);
+            }
+        }
+    }
+
+    bool IsSpectatorSuppressed(RE::FormID actorID) const {
+        if (actorID == 0) return false;
+        std::lock_guard<std::recursive_mutex> lock(_mutex);
+        auto it = _suppressedSpectators.find(actorID);
+        return it != _suppressedSpectators.end() && !it->second.empty();
+    }
+
     // Removes a spectator from whichever thread they're assigned to.
     // Returns {targetID, threadID} if found, {0, -1} if not tracked.
     SpectatorInfo RemoveSpectator(RE::FormID spectatorID) {
@@ -1682,6 +1713,7 @@ public:
         _threads.clear();
         _claimRecords.clear();
         _alreadyNotified.clear();
+        _suppressedSpectators.clear();
         _actorCues.clear();
     }
 
@@ -1947,6 +1979,9 @@ private:
     // Global scan-dedup: spectatorFormIDs that have been assigned (ostimnet_add_spectator fired).
     // Not per-thread because a spectator can only watch one thread at a time.
     std::unordered_set<RE::FormID>        _alreadyNotified;
+    // External spectator suppressions keyed by actorFormID -> active sourceTags
+    // (populated via ostimnet_suppress_spectator / cleared via ostimnet_release_spectator).
+    std::unordered_map<RE::FormID, std::unordered_set<std::string>> _suppressedSpectators;
     mutable std::unordered_map<RE::FormID, TransientReactionCue> _actorCues;
 };
 

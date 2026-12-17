@@ -240,7 +240,9 @@ protected:
             name != "ostim_thread_scenechanged" &&
             name != "ostim_thread_speedchanged" &&
             name != "ostim_actor_orgasm" &&
-            name != "ostim_thread_end") {
+            name != "ostim_thread_end" &&
+            name != "ostimnet_suppress_spectator" &&
+            name != "ostimnet_release_spectator") {
             return RE::BSEventNotifyControl::kContinue;
         }
 
@@ -263,6 +265,29 @@ protected:
                     OnClimax(numArg, strArg.c_str(), actor);
                 } else if (name == "ostim_thread_end") {
                     HandleEnd(numArg);
+                } else if (name == "ostimnet_suppress_spectator") {
+                    if (senderID != 0) {
+                        auto& registry = ThreadRegistry::GetSingleton();
+                        registry.SuppressSpectator(senderID, strArg);
+                        auto info = registry.RemoveSpectator(senderID);
+                        bool wasSpectator = (info.threadID != -1);
+                        if (!wasSpectator) {
+                            if (auto* a = RE::TESForm::LookupByID<RE::Actor>(senderID)) {
+                                wasSpectator = ActorUtils::IsInFactionByEditorID(a, "TTON_SpectatorFaction");
+                            }
+                        }
+                        if (wasSpectator) {
+                            DebounceQueue::FireRemoveSpectatorEvent(senderID, info.targetID, info.threadID);
+                        }
+                        SKSE::log::info("OStimEventListener: ostimnet_suppress_spectator actor=0x{:08X} tag='{}' evicted={}",
+                            senderID, strArg.empty() ? "default" : strArg, wasSpectator);
+                    }
+                } else if (name == "ostimnet_release_spectator") {
+                    if (senderID != 0) {
+                        ThreadRegistry::GetSingleton().ReleaseSpectator(senderID, strArg);
+                        SKSE::log::info("OStimEventListener: ostimnet_release_spectator actor=0x{:08X} tag='{}'",
+                            senderID, strArg);
+                    }
                 }
             });
         }

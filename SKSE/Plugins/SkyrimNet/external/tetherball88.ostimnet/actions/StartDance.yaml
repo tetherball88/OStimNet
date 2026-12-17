@@ -25,8 +25,7 @@ parameterMapping:
     description: Short 1-2 sentence description of the style/mood of dance and why these participants are dancing.
   - type: dynamic
     name: danceType
-    description: Optional dance style chosen from the available dance styles listed in the description. Leave empty if none specified or no specific style fits.
-    optional: true
+    description: Dance style chosen from the available dance styles listed in the description.
 enabled: true
 eligibilityRules:
   - conditions:
