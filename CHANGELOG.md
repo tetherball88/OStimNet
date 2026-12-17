@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.11.0-actionsv2
+
+### Added
+
+- **SkyrimNet Actions v2.0 Support (`action_contract_version: 2`)** — Migrated all OStimNet custom actions to the **SkyrimNet Actions v2.0** format (`version: 2`) with inline Jinja descriptions, structured `category`/`group`/`exclusive`/`risk` metadata, and native `choicesFrom` parameter inference:
+  - Added 10 C++ `choicesFrom` decorators in `OStimNet.dll` (`ostimnet_available_partner_choices`, `ostimnet_available_partner_or_self_choices`, `ostimnet_joinable_sex_actor_choices`, `ostimnet_spectatable_scene_actor_choices`, `ostimnet_thread_actor_choices`, `ostimnet_available_sexual_intent_choices`, `ostimnet_switchable_sexual_intent_choices`, `ostimnet_sex_pace_choices`, `ostimnet_available_dance_type_choices`, and `ostimnet_switchable_dance_type_choices`) so actor, intent, pace, and dance-style options are dynamically populated and constrained directly by SkyrimNet.
+  - Updated `TTON_Actions.psc` / `.pex` entrypoints to match Actions v2.0 parameter mappings.
+  - Removed legacy v1 wrapper actions (`StartIntimateScenes`, `ManageIntimateScenes`) and superseded v1 action `.prompt` files.
+- **Includes All OStimNet v2.11.0 Features** — Dance scenes (`StartDance`, `ChangeDance`), `EscalateToSex` (gated to non-platonic partner scenes), Location Scan *Start only in beds*, and the external spectator suppression API (requires **OStim Navigator v2.6.0+** and a **SkyrimNet Actions v2.0** build).
+
+---
+
 ## v2.11.0
 
 ### Added
