@@ -102,6 +102,7 @@ public:
 
     // Called when the user cancels external thread setup or the thread is discarded.
     void CancelPendingThread(int threadID) {
+        const bool wasPending = ThreadDataStore::GetSingleton().IsRegisteredAndPending(threadID);
         _pendingEnds.erase(threadID);
         _dq.CancelThreadEndGrace(threadID);
         _suppressNextSceneChange.erase(threadID);
@@ -113,7 +114,24 @@ public:
         ThreadDataStore::GetSingleton().ClearThread(threadID);
         AfterglowService::GetSingleton().OnThreadEnd(threadID);
         OVirginityService::GetSingleton().ClearThread(threadID);
-        SKSE::log::info("OStimEventListener: thread {} cancelled and cleared", threadID);
+        if (wasPending) {
+            FireModEvent("ostimnet_cancelled", "", static_cast<float>(threadID));
+        }
+        SKSE::log::info("OStimEventListener: thread {} cancelled and cleared (wasPending={})", threadID, wasPending);
+    }
+
+    static void CancelPendingThreadOnGameThread(std::uint64_t expectedEpoch, int threadID) {
+        UI::AddEpochTask(expectedEpoch, [threadID]() {
+            if (!ThreadDataStore::GetSingleton().IsRegisteredAndPending(threadID)) {
+                return;
+            }
+            if (auto* listener = GetInstance()) {
+                listener->CancelPendingThread(threadID);
+            } else {
+                ThreadDataStore::GetSingleton().ClearThread(threadID);
+                FireModEvent("ostimnet_cancelled", "", static_cast<float>(threadID));
+            }
+        });
     }
 
     /// Suppresses the next scene-change narration trigger for `threadID` (e.g. after virginity loss).
@@ -532,7 +550,10 @@ private:
             UI::ThreadSetupModal::GetSingleton().ShowExternalThreadSetup(threadID, detectedType);
         } else {
             SKSE::log::info("OStimEventListener: thread {} is non-OStimNet, queuing LLM evaluation", threadID);
-            SkyrimNetIntegration::EvaluateExternalSexualThread(actorFormIDs, threadID);
+            if (!SkyrimNetIntegration::EvaluateExternalSexualThread(actorFormIDs, threadID)) {
+                SKSE::log::warn("OStimEventListener: external LLM evaluation unavailable for thread {}, releasing pending state", threadID);
+                CancelPendingThread(threadID);
+            }
         }
     }
 

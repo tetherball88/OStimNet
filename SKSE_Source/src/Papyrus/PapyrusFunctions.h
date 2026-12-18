@@ -533,6 +533,12 @@ static void RegisterLatentFixed(RE::BSScript::IVirtualMachine* vm,
         return RE::BSFixedString(OStimNet::IntentToString(intent));
     }
 
+    // Papyrus native: bool Function IsThreadPending(int threadID) global
+    // Returns true while a thread is registered in OStimNet's Pending phase.
+    bool IsThreadPending(RE::StaticFunctionTag*, int32_t threadID) {
+        return threadID >= 0 && OStimNet::ThreadDataStore::GetSingleton().IsRegisteredAndPending(threadID);
+    }
+
     // Papyrus native: bool Function IsThreadUndressing(int threadID) global
     // Returns true if the thread is currently in its opening undressing sequence.
     bool IsThreadUndressing(RE::StaticFunctionTag*, int32_t threadID) {
@@ -768,6 +774,7 @@ static void RegisterLatentFixed(RE::BSScript::IVirtualMachine* vm,
         RegisterLatentFixed<int32_t>(vm, "ShowConfirmationModal", "OStimNet", ShowConfirmationModal);
         vm->RegisterFunction("CheckAndSetActionCooldown", "OStimNet", CheckAndSetActionCooldown);
         vm->RegisterFunction("GetThreadIntent", "OStimNet", GetThreadIntent);
+        vm->RegisterFunction("IsThreadPending", "OStimNet", IsThreadPending);
         vm->RegisterFunction("IsThreadUndressing", "OStimNet", IsThreadUndressing);
         vm->RegisterFunction("SetThreadIntent", "OStimNet", SetThreadIntent);
         vm->RegisterFunction("ClaimThread", "OStimNet", ClaimThread);

@@ -946,8 +946,9 @@ bool EvaluateExternalSexualThread(
                     kDefaultMaxProbabilities, *step1CallbackHolder);
             }
         };
-        auto ignoreAction = []() {
-            SKSE::log::info("SkyrimNetDecisions::EvaluateExternalSexualThread: player chose to ignore failed evaluation.");
+        auto ignoreAction = [expectedEpoch, threadID]() {
+            SKSE::log::info("SkyrimNetDecisions::EvaluateExternalSexualThread: player chose to ignore failed evaluation for thread {}.", threadID);
+            OStimNet::OStimEventListener::CancelPendingThreadOnGameThread(expectedEpoch, threadID);
         };
 
         if (!success || !resultJson || resultJson[0] == '\0') {
@@ -1076,8 +1077,14 @@ bool EvaluateExternalSexualThread(
             claimOnGameThread(selectedCombo->mainFormIDs, selectedCombo->secondaryFormIDs);
         };
 
-        PublicSendCustomDecisionToLLM(
-            templateName.c_str(), step2ContextJson.c_str(), kDefaultMaxProbabilities, *step2CallbackHolder);
+        if (!PublicSendCustomDecisionToLLM(
+                templateName.c_str(), step2ContextJson.c_str(), kDefaultMaxProbabilities, *step2CallbackHolder)) {
+            if (fallbackToChat) {
+                RunFallbackOnGameThread(fallbackToChat);
+            } else {
+                OStimNet::OStimEventListener::CancelPendingThreadOnGameThread(expectedEpoch, threadID);
+            }
+        }
     };
 
     bool queued = PublicSendCustomDecisionToLLM(

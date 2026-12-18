@@ -130,10 +130,9 @@ Event OStimNetSceneChange(string eventName, string strArg, float numArg, Form ak
     TTON_Events.SendSkyrimNetEvent(strArg, akSpeaker)
 EndEvent
 
-; Custom OStimNet event for intent changes, fires on intent change already have debounce mechanism.
+; Custom OStimNet event for intent/role shifts (short-lived SkyrimNet context is registered natively in C++).
 Event OStimNetIntentChanged(string eventName, string strArg, float numArg, Form akSpeaker)
-    TTON_Debug.debug("Received OStimNet intent change event with new intent: " + strArg + ", thread id: " + numArg)
-    TTON_Events.SendSkyrimNetEvent(strArg, akSpeaker)
+    TTON_Debug.debug("Received OStimNet intent change event: " + strArg + ", thread id: " + numArg)
 EndEvent
 
 ; Custom OStimNet event for speed changes, fires on speed change already have debounce mechanism.

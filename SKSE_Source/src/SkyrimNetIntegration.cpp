@@ -1417,10 +1417,13 @@ static bool EvaluateExternalSexualThreadImpl(const std::vector<RE::FormID>& part
                                               int threadID,
                                               bool forceChat) {
     if (!forceChat && SkyrimNetDecisions::IsAvailable()) {
+        const auto fallbackEpoch = OStimNet::UI::GetSessionEpoch();
         return SkyrimNetDecisions::EvaluateExternalSexualThread(
             participantFormIDs, threadID,
-            [participantFormIDs, threadID]() {
-                EvaluateExternalSexualThread(participantFormIDs, threadID, /*forceChat=*/true);
+            [participantFormIDs, threadID, fallbackEpoch]() {
+                if (!EvaluateExternalSexualThread(participantFormIDs, threadID, /*forceChat=*/true)) {
+                    OStimNet::OStimEventListener::CancelPendingThreadOnGameThread(fallbackEpoch, threadID);
+                }
             });
     }
     if (!PublicSendCustomPromptToLLM) {
@@ -1491,8 +1494,9 @@ static bool EvaluateExternalSexualThreadImpl(const std::vector<RE::FormID>& part
                     promptName.c_str(), llmVariant.c_str(),
                     contextJson.c_str(), *callbackHolder);
         };
-        auto ignoreAction = []() {
-            SKSE::log::info("EvaluateExternalSexualThread: player chose to ignore failed evaluation.");
+        auto ignoreAction = [expectedEpoch, threadID]() {
+            SKSE::log::info("EvaluateExternalSexualThread: player chose to ignore failed evaluation for thread {}.", threadID);
+            OStimNet::OStimEventListener::CancelPendingThreadOnGameThread(expectedEpoch, threadID);
         };
 
         if (!success || !response || response[0] == '\0') {
@@ -1529,7 +1533,8 @@ static bool EvaluateExternalSexualThreadImpl(const std::vector<RE::FormID>& part
         // Prompt returns {"reason":..., "scene": {"intent":..., "mainActors":[...], "secondaryActors":[...], ...}}
         // "scene" is null when the LLM determines no viable role assignments are possible.
         if (!resp.contains("scene") || resp["scene"].is_null()) {
-            SKSE::log::info("EvaluateExternalSexualThread: LLM returned scene=null (not enough willing participants).");
+            SKSE::log::info("EvaluateExternalSexualThread: LLM returned scene=null (not enough willing participants) for thread {}.", threadID);
+            OStimNet::OStimEventListener::CancelPendingThreadOnGameThread(expectedEpoch, threadID);
             return;
         }
         const nlohmann::json& scene = resp["scene"];
@@ -1603,10 +1608,13 @@ bool EvaluateExternalSexualThread(const std::vector<RE::FormID>& participantForm
                                    int threadID,
                                    bool forceChat) {
     if (!forceChat && OStimNet::OVirginityService::GetSingleton().IsLoaded()) {
+        const auto expectedEpoch = OStimNet::UI::GetSessionEpoch();
         OStimNet::OVirginityService::GetSingleton().EnsureActorsResolved(
             participantFormIDs,
-            [participantFormIDs, threadID]() {
-                EvaluateExternalSexualThreadImpl(participantFormIDs, threadID, false);
+            [participantFormIDs, threadID, expectedEpoch]() {
+                if (!EvaluateExternalSexualThreadImpl(participantFormIDs, threadID, false)) {
+                    OStimNet::OStimEventListener::CancelPendingThreadOnGameThread(expectedEpoch, threadID);
+                }
             },
             false);
         return true;

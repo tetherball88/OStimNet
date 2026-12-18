@@ -32,6 +32,11 @@ Function Log(string msg, int level = 2) global native
 ; Returns "" if no intent has been set for that thread.
 string Function GetThreadIntent(int ThreadID) global native
 
+; Returns true while OStimNet is still resolving intent/roles for a newly started thread
+; (awaiting ConfirmThread, the external setup modal, or async LLM evaluation).
+; Returns false once active, cancelled, or not tracked by OStimNet.
+bool Function IsThreadPending(int ThreadID) global native
+
 ; Returns the thread type stored for the thread ("sexual", "care", "dance"), or "" if unset.
 string Function GetThreadType(int ThreadID) global native
 

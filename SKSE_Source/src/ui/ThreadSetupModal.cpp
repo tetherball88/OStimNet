@@ -224,7 +224,10 @@ namespace OStimNet::UI {
                 }
             });
         }
-        SKSE::log::info("[ThreadSetupModal] Recorded intent/role shift in timeline + short-lived context: {}", shiftMsg);
+        const std::string intentJson = EventPayloadBuilder::BuildIntentChanged(
+            threadID, oldIntentStr, intentLower, mainActorsSame, speaker);
+        FireModEvent("ostimnet_intent_changed", intentJson.c_str(), static_cast<float>(threadID), speaker);
+        SKSE::log::info("[ThreadSetupModal] Recorded intent/role shift in timeline + short-lived context and fired ostimnet_intent_changed: {}", shiftMsg);
     }
 
     void ThreadSetupModal::ShowExternalThreadSetup(int threadID, ThreadType detectedType) {
@@ -255,7 +258,13 @@ namespace OStimNet::UI {
             SKSE::log::warn(
                 "[ThreadSetupModal] Magelight UI unavailable for external thread {}; delegating to LLM evaluation",
                 threadID);
-            SkyrimNetIntegration::EvaluateExternalSexualThread(collectFormIDs(actors), threadID);
+            if (!SkyrimNetIntegration::EvaluateExternalSexualThread(collectFormIDs(actors), threadID)) {
+                if (auto* listener = OStimEventListener::GetInstance()) {
+                    listener->CancelPendingThread(threadID);
+                } else {
+                    store.ClearThread(threadID);
+                }
+            }
             return;
         }
 
@@ -337,7 +346,11 @@ namespace OStimNet::UI {
 
                 const auto currentActors = storeInner.GetActorPtrs(threadID);
                 if (currentActors.empty()) {
-                    storeInner.ClearThread(threadID);
+                    if (auto* listener = OStimEventListener::GetInstance()) {
+                        listener->CancelPendingThread(threadID);
+                    } else {
+                        storeInner.ClearThread(threadID);
+                    }
                     return;
                 }
 
@@ -349,7 +362,13 @@ namespace OStimNet::UI {
                     for (RE::Actor* a : currentActors) {
                         if (a) fids.push_back(a->GetFormID());
                     }
-                    SkyrimNetIntegration::EvaluateExternalSexualThread(fids, threadID);
+                    if (!SkyrimNetIntegration::EvaluateExternalSexualThread(fids, threadID)) {
+                        if (auto* listener = OStimEventListener::GetInstance()) {
+                            listener->CancelPendingThread(threadID);
+                        } else {
+                            storeInner.ClearThread(threadID);
+                        }
+                    }
                     return;
                 }
 
