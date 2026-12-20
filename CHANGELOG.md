@@ -1,5 +1,22 @@
 # Changelog
 
+## v2.11.1
+
+### Added
+
+- **Pending Thread Status & Lifecycle Events (`IsThreadPending`, `ostimnet_cancelled`, `ostimnet_intent_changed`)** — Added companion-mod integration APIs and events:
+  - Added the `OStimNet.IsThreadPending(int ThreadID)` Papyrus native function to check whether OStimNet is still resolving intent and roles for a newly started thread (awaiting `ConfirmThread`, the external thread setup modal, or async LLM evaluation).
+  - Emits the `ostimnet_cancelled` mod event (`numArg = threadID`) whenever a pending thread is cancelled or abandoned.
+  - Emits the `ostimnet_intent_changed` mod event when scene intent or roles are updated from the thread setup modal.
+
+### Fixed
+
+- **OStimHotSwap Thread Continuations** — Fixed direct OStimHotSwap actor additions, removals, and swaps (via the OStim UI, join hotkey, or third-party mods) being treated as a scene end plus a new thread instead of a seamless continuation, preserving encounter state, roles, spoken reactions, and spectators across pause-aware migrations.
+- **Pending Thread Lifecycle Guards** — Closed the 1-frame start window for `OStimNet.IsThreadPending` and ensured cancelled, failed, or early-ended pending threads cleanly emit `ostimnet_cancelled` without firing bogus `sex_stop` events.
+- **Duplicate Intent-Change Event Dispatch** — Removed the redundant Papyrus `SendSkyrimNetEvent` call in `TTON_MainController` now that intent/role shift context is registered natively in C++.
+
+---
+
 ## v2.11.0
 
 ### Added
