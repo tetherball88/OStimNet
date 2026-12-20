@@ -970,8 +970,8 @@ void Register() {
 
     RegisterDecorator(
         "is_sex_scene_intent_change_available",
-        "Returns 'available' if this actor is currently in a sexual OStim scene and the ChangeSexSceneIntent action is not on cooldown for them. "
-        "Returns 'unavailable' otherwise (actor not in a scene, scene is not sexual, or action is on cooldown).",
+        "Returns 'available' if this actor is currently in a sexual OStim scene (not undressing) and the ChangeSexSceneIntent action is not on cooldown for them. "
+        "Returns 'unavailable' otherwise (actor not in a scene, scene is not sexual, undressing, or action is on cooldown).",
         [](RE::Actor* actor) -> std::string {
             if (!actor) return "unavailable";
             if (IsNotInOngoingEncounter(actor, "is_sex_scene_intent_change_available")) return "unavailable";
@@ -979,6 +979,7 @@ void Register() {
             int threadID = store.GetActorThreadID(actor->GetFormID());
             if (threadID == -1) return "unavailable";
             if (store.GetThreadType(threadID) != ThreadType::Sexual) return "unavailable";
+            if (store.IsUndressing(threadID)) return "unavailable";
             return OStimNet::ConfirmationModal::GetSingleton().IsOnCooldown("ChangeSexSceneIntent", actor)
                 ? "unavailable" : "available";
         });

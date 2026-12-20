@@ -667,6 +667,10 @@ private:
 
         ThreadRegistry::GetSingleton().SetPhase(threadID, ThreadPhase::Ended);
 
+        // Immediately dismiss any open/queued mid-scene confirmation or afterglow modal
+        // scoped to this OStim thread ID so it never lingers on screen during the 5s grace window.
+        UI::ModalManager::GetSingleton().CancelModalsForThread(threadID);
+
         // Always stop the scheduled eval timer when a thread physically ends —
         // the timer is independent of continuation data and must not keep firing
         // for a dead OStim thread.

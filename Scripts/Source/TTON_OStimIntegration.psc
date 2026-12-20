@@ -7,8 +7,28 @@ string Function BoolToJson(bool val) global
     return "0"
 EndFunction
 
+string Function SanitizeRagJsonField(string val) global
+    if(val == "")
+        return ""
+    endif
+    if(StringUtil.Find(val, "\"") != -1)
+        val = PapyrusUtil.StringJoin(StringUtil.Split(val, "\""), "")
+    endif
+    if(StringUtil.Find(val, "\\") != -1)
+        val = PapyrusUtil.StringJoin(StringUtil.Split(val, "\\"), "")
+    endif
+    string cr = StringUtil.AsChar(13)
+    if(StringUtil.Find(val, cr) != -1)
+        val = PapyrusUtil.StringJoin(StringUtil.Split(val, cr), " ")
+    endif
+    if(StringUtil.Find(val, "\n") != -1)
+        val = PapyrusUtil.StringJoin(StringUtil.Split(val, "\n"), " ")
+    endif
+    return val
+EndFunction
+
 string Function BuildRagParamsJson(string mode, string furn, bool forceFurn, string activity, string intent, bool alreadySorted, bool isStart, bool isGroupJoin, int threadID, string danceType = "") global
-    return "{\"mode\":\"" + mode + "\",\"furniture\":\"" + furn + "\",\"forceFurn\":" + BoolToJson(forceFurn) + ",\"activity\":\"" + activity + "\",\"intent\":\"" + intent + "\",\"danceType\":\"" + danceType + "\",\"alreadySorted\":" + BoolToJson(alreadySorted) + ",\"isStart\":" + BoolToJson(isStart) + ",\"isGroupJoin\":" + BoolToJson(isGroupJoin) + ",\"threadID\":" + threadID + "}"
+    return "{\"mode\":\"" + SanitizeRagJsonField(mode) + "\",\"furniture\":\"" + SanitizeRagJsonField(furn) + "\",\"forceFurn\":" + BoolToJson(forceFurn) + ",\"activity\":\"" + SanitizeRagJsonField(activity) + "\",\"intent\":\"" + SanitizeRagJsonField(intent) + "\",\"danceType\":\"" + SanitizeRagJsonField(danceType) + "\",\"alreadySorted\":" + BoolToJson(alreadySorted) + ",\"isStart\":" + BoolToJson(isStart) + ",\"isGroupJoin\":" + BoolToJson(isGroupJoin) + ",\"threadID\":" + threadID + "}"
 EndFunction
 
 ; Starts a new OStim sexual scene using RAG scene search
@@ -544,8 +564,12 @@ Function OStimChangeIntent(Actor akActor, string newIntent, Actor[] newMainActor
         TTON_Debug.warn("OStimChangeIntent: actor " + akActor + " is not in any active thread.")
         return
     endif
+    Actor requestor = akActor
+    if(newMainActors && newMainActors.Length > 0 && newMainActors[0] && OActor.GetSceneID(newMainActors[0]) == ThreadID)
+        requestor = newMainActors[0]
+    endif
     OStimNet.SetThreadIntent(ThreadID, newIntent, newMainActors)
-    OStimChangeScene(akActor, newIntent, akActor, reasoning)
+    OStimChangeScene(akActor, newIntent, requestor, reasoning)
 EndFunction
 
 ; Searches for a target animation scene for an ongoing OStim thread via RAG without warping.

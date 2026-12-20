@@ -82,7 +82,7 @@ void ReturnLatentString(
     UI::SessionEpoch epoch,
     std::string value) {
     UI::AddEpochTask(epoch, [vm, stackID, val = std::move(value)]() {
-        if (vm) {
+        if (vm && vm->IsWaitingOnLatent(stackID)) {
             vm->ReturnLatentResult(stackID, RE::BSFixedString(val.c_str()));
         }
     });
@@ -1101,7 +1101,7 @@ RE::BSScript::LatentStatus RagSceneSearchService::SearchSceneLatent(
                     queryVec,
                     std::move(rerankBaseCtx),
                     [vm, stackID](std::string sceneId) {
-                        if (vm) {
+                        if (vm && vm->IsWaitingOnLatent(stackID)) {
                             vm->ReturnLatentResult(stackID, RE::BSFixedString(sceneId.c_str()));
                         }
                     },
@@ -1350,7 +1350,7 @@ RE::BSScript::LatentStatus RagSceneSearchService::ConsumePostUndressSceneLatent(
                                     "RagSceneSearchService: cleared undressing state on post-undress handoff for thread {} -> '{}'",
                                     threadID, sceneId);
                             }
-                            if (vm) {
+                            if (vm && vm->IsWaitingOnLatent(stackID)) {
                                 vm->ReturnLatentResult(stackID, RE::BSFixedString(sceneId.c_str()));
                             }
                         },
