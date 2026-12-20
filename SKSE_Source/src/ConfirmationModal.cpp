@@ -4,6 +4,7 @@
 #include "Config.h"
 #include "EventPayloadBuilder.h"
 #include "ModEventDispatch.h"
+#include "SceneDescriptionUtils.h"
 #include "ThreadRegistry.h"
 #include "ui/ModalManager.h"
 #include "ui/ModalTypes.h"
@@ -64,6 +65,18 @@ namespace OStimNet {
             details.append(value);
         }
 
+        std::string ResolvePositionDisplayName(const std::string& sceneId) {
+            if (sceneId.empty()) return "";
+            std::string canonical = ExtractPositionFromSceneTags(sceneId.c_str());
+            if (canonical.empty()) return "";
+            const auto& displayMap = OStimNavigatorAPI::GetPositionDisplayNameMap();
+            if (auto it = displayMap.find(canonical); it != displayMap.end() && !it->second.empty()) {
+                return it->second;
+            }
+            canonical[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(canonical[0])));
+            return canonical;
+        }
+
         ActionDisplayInfo BuildActionDisplay(
             const std::string& actionType,
             const std::string& mainActorList,
@@ -75,7 +88,8 @@ namespace OStimNet {
             const std::string& excludedNamesStr,
             const std::string& intentStr,
             const std::string& threadTypeStr,
-            const std::string& danceTypeStr) {
+            const std::string& danceTypeStr,
+            const std::string& proposedSceneDesc) {
             ActionDisplayInfo info;
             const bool hasFurniture = !furnitureStr.empty() && furnitureStr != "floor" && furnitureStr != "none";
             const bool isDance = (threadTypeStr == "dance");
@@ -149,6 +163,7 @@ namespace OStimNet {
                 }
                 info.message += ".";
                 AppendDetailLine(info.detailsText, "Dance Style", danceTypeStr);
+                AppendDetailLine(info.detailsText, "Proposed Dance", proposedSceneDesc);
                 return info;
             }
 
@@ -198,6 +213,7 @@ namespace OStimNet {
                 info.message += ".";
                 AppendDetailLine(info.detailsText, "Activity", activityStr);
                 AppendDetailLine(info.detailsText, "Position", positionsStr);
+                AppendDetailLine(info.detailsText, "Proposed Scene", proposedSceneDesc);
                 return info;
             }
 
@@ -210,6 +226,8 @@ namespace OStimNet {
                 }
                 info.message += ".\nDo you accept this change?";
                 AppendDetailLine(info.detailsText, "Requested Intent", intentStr);
+                AppendDetailLine(info.detailsText, "Position", positionsStr);
+                AppendDetailLine(info.detailsText, "Proposed Scene", proposedSceneDesc);
                 return info;
             }
 
@@ -257,7 +275,8 @@ namespace OStimNet {
             const std::string& mainActorList,
             const std::string& secondaryActorList,
             const std::string& activity,
-            const std::string& threadTypeStr) {
+            const std::string& threadTypeStr,
+            const std::string& proposedSceneDesc) {
             auto* playerActor = RE::PlayerCharacter::GetSingleton();
             std::string player = playerActor ? playerActor->GetDisplayFullName() : "the player";
             std::string withSecondary = secondaryActorList.empty() ? "" : (" with " + secondaryActorList);
@@ -281,14 +300,26 @@ namespace OStimNet {
                 return mainActorList + " wanted to invite more people to the scene, but " + player + " refused.";
             }
             if (actionType == "changesexsceneposition") {
+                if (!proposedSceneDesc.empty()) {
+                    return mainActorList + " wanted to change the sexual activity" + withSecondary +
+                           " (" + proposedSceneDesc + "), but " + player + " refused.";
+                }
                 return mainActorList + " wanted to change the sexual activity" + withSecondary + ", but " + player +
                        " refused.";
             }
             if (actionType == "changesexsceneintent") {
+                if (!proposedSceneDesc.empty()) {
+                    return mainActorList + " wanted to change the sexual intent" + withSecondary +
+                           " (" + proposedSceneDesc + "), but " + player + " refused.";
+                }
                 return mainActorList + " wanted to change the sexual intent" + withSecondary + ", but " + player +
                        " refused.";
             }
             if (actionType == "changedance") {
+                if (!proposedSceneDesc.empty()) {
+                    return mainActorList + " wanted to switch to a different dance move" + withSecondary +
+                           " (" + proposedSceneDesc + "), but " + player + " refused.";
+                }
                 return mainActorList + " wanted to switch to a different dance move" + withSecondary + ", but " + player +
                        " refused.";
             }
@@ -417,6 +448,7 @@ namespace OStimNet {
         std::string furnitureStr;
         std::string excludedNamesStr;
         std::string danceTypeStr;
+        std::string sceneIdStr;
 
         if (paramsJson && paramsJson[0] != '\0') {
             auto j = nlohmann::json::parse(paramsJson, nullptr, /*exceptions=*/false);
@@ -451,6 +483,9 @@ namespace OStimNet {
                 }
                 if (j.contains("danceType") && j["danceType"].is_string()) {
                     danceTypeStr = j["danceType"].get<std::string>();
+                }
+                if (j.contains("sceneId") && j["sceneId"].is_string()) {
+                    sceneIdStr = j["sceneId"].get<std::string>();
                 }
                 if (j.contains("excluded") && j["excluded"].is_array()) {
                     std::vector<RE::Actor*> excludedActors;
@@ -600,6 +635,26 @@ namespace OStimNet {
             return ReturnNow(0);
         }
 
+        std::string proposedSceneDesc;
+        if (!sceneIdStr.empty() && associatedThreadId >= 0) {
+            proposedSceneDesc = GetProposedSceneDescription(static_cast<uint32_t>(associatedThreadId), sceneIdStr);
+            if (positionsStr.empty()) {
+                positionsStr = ResolvePositionDisplayName(sceneIdStr);
+            }
+            if (proposedSceneDesc.empty()) {
+                const auto actorNames = ThreadDataStore::GetSingleton().GetActorNames(associatedThreadId);
+                const auto actionLabels = detail::ExtractSceneActionLabels(sceneIdStr, actorNames);
+                if (!actionLabels.empty()) {
+                    std::ostringstream oss;
+                    for (size_t i = 0; i < actionLabels.size(); ++i) {
+                        if (i > 0) oss << ", ";
+                        oss << actionLabels[i];
+                    }
+                    proposedSceneDesc = oss.str();
+                }
+            }
+        }
+
         const ActionDisplayInfo display = BuildActionDisplay(
             actionTypeLower,
             mainActorList,
@@ -611,7 +666,8 @@ namespace OStimNet {
             excludedNamesStr,
             intentStr,
             threadTypeStr,
-            danceTypeStr);
+            danceTypeStr,
+            proposedSceneDesc);
 
         UI::ModalRequest req;
         req.modalType = "generic";
@@ -680,6 +736,7 @@ namespace OStimNet {
              isSexual,
              threadTypeStr,
              activityStr,
+             proposedSceneDesc,
              mainActorList,
              secondaryActorList,
              originatorFormID](const UI::ModalResponse& resp) {
@@ -716,7 +773,8 @@ namespace OStimNet {
                         mainActorList,
                         secondaryActorList,
                         activityStr,
-                        threadTypeStr);
+                        threadTypeStr,
+                        proposedSceneDesc);
 
                     UI::AddEpochTask(expectedEpoch, [declineMsg, originatorFormID]() {
                         auto* innerVm = RE::BSScript::Internal::VirtualMachine::GetSingleton();

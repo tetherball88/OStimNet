@@ -204,6 +204,35 @@ inline std::string ComputeScenePaceTier(uint32_t threadID) {
     return "moderate";
 }
 
+// Returns a human-readable description for a proposed (not yet active) scene on a thread,
+// suitable for direct UI display (real newlines preserved, never falling back to the
+// currently active node's name).
+inline std::string GetProposedSceneDescription(uint32_t threadID, const std::string& sceneID) {
+    if (sceneID.empty()) return "";
+
+    std::string desc;
+    if (OStimNet::Config::GetSingleton().UseCustomDescriptions()) {
+        desc = BuildCustomSceneDescription(threadID, sceneID);
+    }
+    if (desc.empty() && ONavBuildSceneDescription) {
+        const char* raw = ONavBuildSceneDescription(sceneID.c_str(), threadID);
+        if (raw && *raw) {
+            desc = ResolveActorNames(raw,
+                                     ThreadDataStore::GetSingleton().GetActorNames(static_cast<int>(threadID)));
+        }
+    }
+
+    if (!desc.empty()) {
+        std::string normalized;
+        normalized.reserve(desc.size());
+        for (char c : desc) {
+            if (c != '\r') normalized.push_back(c);
+        }
+        desc = std::move(normalized);
+    }
+    return desc;
+}
+
 // Returns the base scene description (custom or auto-generated) WITHOUT appending the
 // dynamic animation speed/pace suffix, so pose/activity comparisons are unaffected by speed.
 inline std::string GetSceneDescriptionWithoutPace(uint32_t threadID, const std::string& sceneID) {

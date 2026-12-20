@@ -200,9 +200,19 @@ Function ChangeDanceActionExecute(Actor akActor, Actor initiator, string reasoni
         return
     endif
 
+    string proposedSceneId = TTON_OStimIntegration.SearchOStimSceneChange(akActor, OStimNet.GetThreadIntent(ThreadID), initiator, reasoning, danceType)
+    if(proposedSceneId == "" || !OThread.IsRunning(ThreadID))
+        TTON_Debug.warn("ChangeDance action: no proposed dance found or thread ended before confirmation.")
+        return
+    endif
+    if(OStimNet.IsThreadUndressing(ThreadID) || StorageUtil.IntListHas(none, "TTONUndressing_ActiveThreads", ThreadID))
+        TTON_Debug.warn("ChangeDance action: thread entered undressing before confirmation.")
+        return
+    endif
+
     Actor[] allActors = OThread.GetActors(ThreadID)
     Actor[] secondaryActors = PapyrusUtil.RemoveActor(allActors, initiator)
-    string json = "{ \"isSexual\": false, \"threadType\": \"dance\", \"danceType\": \"" + danceType + "\" }"
+    string json = "{ \"isSexual\": false, \"threadType\": \"dance\", \"danceType\": \"" + danceType + "\", \"sceneId\": \"" + proposedSceneId + "\" }"
     int result = OStimNet.ShowConfirmationModal("ChangeDance", OActorUtil.ToArray(initiator), secondaryActors, json)
 
     if(result == -1 || result == 1 || result == 2)
@@ -210,7 +220,11 @@ Function ChangeDanceActionExecute(Actor akActor, Actor initiator, string reasoni
         return
     endif
 
-    TTON_OStimIntegration.OStimChangeScene(akActor, OStimNet.GetThreadIntent(ThreadID), initiator, reasoning, danceType)
+    if(!OThread.IsRunning(ThreadID) || OStimNet.IsThreadUndressing(ThreadID) || StorageUtil.IntListHas(none, "TTONUndressing_ActiveThreads", ThreadID))
+        return
+    endif
+
+    OThread.WarpTo(ThreadID, proposedSceneId, 5)
 EndFunction
 
 ;==========================================================================
@@ -399,9 +413,19 @@ Function ChangeSexSceneRagExecute(Actor akActor, Actor initiator, string reasoni
         return
     endif
 
+    string proposedSceneId = TTON_OStimIntegration.SearchOStimSceneChange(akActor, OStimNet.GetThreadIntent(ThreadID), initiator, reasoning)
+    if(proposedSceneId == "" || !OThread.IsRunning(ThreadID))
+        TTON_Debug.warn("ChangeSexScene action: no proposed scene found or thread ended before confirmation.")
+        return
+    endif
+    if(OStimNet.IsThreadUndressing(ThreadID) || StorageUtil.IntListHas(none, "TTONUndressing_ActiveThreads", ThreadID))
+        TTON_Debug.warn("ChangeSexScene action: thread entered undressing before confirmation.")
+        return
+    endif
+
     Actor[] allActors = OThread.GetActors(ThreadID)
     Actor[] secondaryActors = PapyrusUtil.RemoveActor(allActors, initiator)
-    string json = "{ \"isSexual\": true }"
+    string json = "{ \"isSexual\": true, \"sceneId\": \"" + proposedSceneId + "\" }"
     int result = OStimNet.ShowConfirmationModal("ChangeSexScenePosition", OActorUtil.ToArray(initiator), secondaryActors, json)
 
     if(result == -1)
@@ -414,7 +438,11 @@ Function ChangeSexSceneRagExecute(Actor akActor, Actor initiator, string reasoni
         return
     endif
 
-    TTON_OStimIntegration.OStimChangeScene(akActor, OStimNet.GetThreadIntent(ThreadID), initiator, reasoning)
+    if(!OThread.IsRunning(ThreadID) || OStimNet.IsThreadUndressing(ThreadID) || StorageUtil.IntListHas(none, "TTONUndressing_ActiveThreads", ThreadID))
+        return
+    endif
+
+    OThread.WarpTo(ThreadID, proposedSceneId, 5)
 EndFunction
 
 ;==========================================================================
@@ -464,10 +492,17 @@ Function ChangeSexSceneIntentExecute(Actor akActor, Actor initiator, string inte
         return
     endif
 
-    Actor[] allActors = OThread.GetActors(OActor.GetSceneID(initiator))
+    Actor[] newMainActors = OActorUtil.ToArray(initiator)
+    string proposedSceneId = TTON_OStimIntegration.SearchOStimSceneChange(akActor, intent, akActor, reasoning, "", newMainActors)
+    if(!OThread.IsRunning(ThreadID) || OStimNet.IsThreadUndressing(ThreadID))
+        TTON_Debug.warn("ChangeSexSceneIntent action: thread ended or entered undressing before confirmation.")
+        return
+    endif
+
+    Actor[] allActors = OThread.GetActors(ThreadID)
     Actor[] secondaryActors = PapyrusUtil.RemoveActor(allActors, initiator)
-    string json = "{ \"intent\": \"" + intent + "\" }"
-    int result = OStimNet.ShowConfirmationModal("ChangeSexSceneIntent", OActorUtil.ToArray(initiator), secondaryActors, json)
+    string json = "{ \"intent\": \"" + intent + "\", \"sceneId\": \"" + proposedSceneId + "\" }"
+    int result = OStimNet.ShowConfirmationModal("ChangeSexSceneIntent", newMainActors, secondaryActors, json)
 
     if(result == -1)
         TTON_Debug.warn("Failed to show confirmation modal for ChangeSexSceneIntent action.")
@@ -478,7 +513,15 @@ Function ChangeSexSceneIntentExecute(Actor akActor, Actor initiator, string inte
         TTON_Debug.warn("Player declined ChangeSexSceneIntent action.")
         return
     endif
-    TTON_OStimIntegration.OStimChangeIntent(akActor, intent, OActorUtil.ToArray(initiator), reasoning)
+
+    if(!OThread.IsRunning(ThreadID) || OStimNet.IsThreadUndressing(ThreadID))
+        return
+    endif
+
+    OStimNet.SetThreadIntent(ThreadID, intent, newMainActors)
+    if(proposedSceneId != "")
+        OThread.WarpTo(ThreadID, proposedSceneId, 5)
+    endif
 EndFunction
 
 ;==========================================================================

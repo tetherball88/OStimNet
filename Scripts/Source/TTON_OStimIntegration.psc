@@ -548,11 +548,11 @@ Function OStimChangeIntent(Actor akActor, string newIntent, Actor[] newMainActor
     OStimChangeScene(akActor, newIntent, akActor, reasoning)
 EndFunction
 
-; Changes the animation scene of an ongoing OStim scene via RAG
-Function OStimChangeScene(Actor akActor, string intent, Actor requestor = none, string reasoning = "", string danceType = "") global
+; Searches for a target animation scene for an ongoing OStim thread via RAG without warping.
+string Function SearchOStimSceneChange(Actor akActor, string intent, Actor requestor = none, string reasoning = "", string danceType = "", Actor[] mainActorsOverride = none) global
     int ThreadID = OActor.GetSceneID(akActor)
     if(ThreadID == -1 || !OThread.IsRunning(ThreadID))
-        return
+        return ""
     endif
     string furn = OThread.GetFurnitureType(ThreadID)
     if(furn == "none" || furn == "floor")
@@ -564,7 +564,10 @@ Function OStimChangeScene(Actor akActor, string intent, Actor requestor = none, 
     if(intent == "")
         intent = OStimNet.GetThreadIntent(ThreadID)
     endif
-    Actor[] mainActors = OStimNet.GetMainActors(ThreadID)
+    Actor[] mainActors = mainActorsOverride
+    if(!mainActors || mainActors.Length == 0)
+        mainActors = OStimNet.GetMainActors(ThreadID)
+    endif
     Actor effectiveRequestor = requestor
     if(!effectiveRequestor)
         effectiveRequestor = akActor
@@ -577,7 +580,16 @@ Function OStimChangeScene(Actor akActor, string intent, Actor requestor = none, 
         ragActivity = "dancing"
     endif
     string changeParams = BuildRagParamsJson(ragMode, furn, forceFurn, ragActivity, intent, true, false, false, ThreadID, danceType)
-    string sceneId = OStimNet.SearchSceneRAG(actors, mainActors, effectiveRequestor, changeParams, reasoning)
+    return OStimNet.SearchSceneRAG(actors, mainActors, effectiveRequestor, changeParams, reasoning)
+EndFunction
+
+; Changes the animation scene of an ongoing OStim scene via RAG
+Function OStimChangeScene(Actor akActor, string intent, Actor requestor = none, string reasoning = "", string danceType = "") global
+    int ThreadID = OActor.GetSceneID(akActor)
+    if(ThreadID == -1 || !OThread.IsRunning(ThreadID))
+        return
+    endif
+    string sceneId = SearchOStimSceneChange(akActor, intent, requestor, reasoning, danceType)
     if(!OThread.IsRunning(ThreadID))
         return
     endif
