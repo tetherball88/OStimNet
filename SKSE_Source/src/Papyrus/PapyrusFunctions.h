@@ -534,9 +534,14 @@ static void RegisterLatentFixed(RE::BSScript::IVirtualMachine* vm,
     }
 
     // Papyrus native: bool Function IsThreadPending(int threadID) global
-    // Returns true while a thread is registered in OStimNet's Pending phase.
+    // Returns true while OStimNet is still resolving/activating a live OStim thread.
     bool IsThreadPending(RE::StaticFunctionTag*, int32_t threadID) {
-        return threadID >= 0 && OStimNet::ThreadDataStore::GetSingleton().IsRegisteredAndPending(threadID);
+        if (threadID < 0) return false;
+        if (g_ostimThreadInterface &&
+            !g_ostimThreadInterface->IsThreadValid(static_cast<uint32_t>(threadID))) {
+            return false;
+        }
+        return OStimNet::ThreadDataStore::GetSingleton().IsPendingResolution(threadID);
     }
 
     // Papyrus native: bool Function IsThreadUndressing(int threadID) global

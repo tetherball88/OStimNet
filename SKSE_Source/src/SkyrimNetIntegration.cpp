@@ -1563,7 +1563,11 @@ static bool EvaluateExternalSexualThreadImpl(const std::vector<RE::FormID>& part
             }
             if (g_ostimThreadInterface && !g_ostimThreadInterface->IsThreadValid(static_cast<uint32_t>(threadID))) {
                 SKSE::log::warn("EvaluateExternalSexualThread: thread {} is no longer valid, discarding.", threadID);
-                store.ClearThread(threadID);
+                if (auto* listener = OStimNet::OStimEventListener::GetInstance()) {
+                    listener->CancelPendingThread(threadID);
+                } else {
+                    store.ClearThread(threadID);
+                }
                 return;
             }
 

@@ -166,7 +166,7 @@ int function StartOstimSex(Actor[] dom = none, Actor[] sub = none, string intent
     int claimToken = OStimNet.ClaimThread(intent, true, dom, sub)
     int newThreadID = OThreadBuilder.Start(builderID)
     if(!furn && newScene == "OStim2PStandingApartMF" && newThreadID != -1)
-        StorageUtil.IntListAdd(none, "TTONUndressing_PendingStart", newThreadID)
+        StorageUtil.IntListAdd(none, "TTONUndressing_PendingStart", newThreadID, false)
     endif
     OStimNet.ConfirmThread(claimToken, newThreadID)
     TTON_Utils.SetActorsPending(actors, false)
@@ -442,8 +442,8 @@ int Function EscalateThreadToSex(int oldThreadID, Actor[] main, Actor[] secondar
         TTON_Utils.SetActorsPending(actors, false)
 
         if(doSmartUndress)
-            StorageUtil.IntListAdd(none, "TTONUndressing_ActiveThreads", oldThreadID)
-            StorageUtil.IntListRemove(none, "TTONUndressing_InterruptedThreads", oldThreadID)
+            StorageUtil.IntListAdd(none, "TTONUndressing_ActiveThreads", oldThreadID, false)
+            StorageUtil.IntListRemove(none, "TTONUndressing_InterruptedThreads", oldThreadID, true)
             OThread.WarpTo(oldThreadID, "OStim2PStandingApartMF", 5)
             TTON_Undress.SmartUndress(oldThreadID, currentActors)
         else
@@ -516,7 +516,7 @@ int Function EscalateThreadToSex(int oldThreadID, Actor[] main, Actor[] secondar
     int claimToken = OStimNet.ClaimThreadWithType(intent, "sexual", main, secondary)
     int newThreadID = OThreadBuilder.Start(builderID)
     if(newScene == "OStim2PStandingApartMF" && newThreadID != -1)
-        StorageUtil.IntListAdd(none, "TTONUndressing_PendingStart", newThreadID)
+        StorageUtil.IntListAdd(none, "TTONUndressing_PendingStart", newThreadID, false)
     endif
     OStimNet.ConfirmThread(claimToken, newThreadID)
     TTON_Utils.SetActorsPending(actors, false)

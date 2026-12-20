@@ -32,6 +32,7 @@ Function Maintenance()
     RegisterForModEvent("ostimnet_decline", "OStimNetDecline")
     RegisterForModEvent("ostimnet_intent_changed", "OStimNetIntentChanged")
     RegisterForModEvent("ostimnet_speed_change", "OStimNetSpeedChange")
+    RegisterForModEvent("ostimnet_cancelled", "OStimNetCancelled")
 
     RegisterForModEvent("ocum_squirt_spurt", "OCumSquirt")
     RegisterForModEvent("ocum_squirt_flow", "OCumSquirt")
@@ -86,13 +87,13 @@ Event OStimNetStart(string eventName, string strArg, float numArg, Form akSpeake
     TTON_Events.SendSkyrimNetEvent(strArg, akSpeaker)
 
     bool isUndressing = OStimNet.IsThreadUndressing(ThreadID)
-    bool pendingUndress = StorageUtil.IntListRemove(none, "TTONUndressing_PendingStart", ThreadID) > 0
+    bool pendingUndress = StorageUtil.IntListRemove(none, "TTONUndressing_PendingStart", ThreadID, true) > 0
     Actor[] actors = OThread.GetActors(ThreadID)
     ObjectReference furn = OThread.GetFurniture(ThreadID)
     TTON_Debug.debug("OStimNet start event: isUndressing=" + isUndressing + ", pendingUndress=" + pendingUndress + ", actors=" + actors)
     if((isUndressing || pendingUndress) && actors.length == 2 && !furn)
-        StorageUtil.IntListAdd(none, "TTONUndressing_ActiveThreads", ThreadID)
-        StorageUtil.IntListRemove(none, "TTONUndressing_InterruptedThreads", ThreadID)
+        StorageUtil.IntListAdd(none, "TTONUndressing_ActiveThreads", ThreadID, false)
+        StorageUtil.IntListRemove(none, "TTONUndressing_InterruptedThreads", ThreadID, true)
         TTON_Undress.SmartUndress(ThreadID, actors)
     endif
 EndEvent
@@ -108,12 +109,12 @@ Event OStimNetEscalated(string eventName, string strArg, float numArg, Form akSp
     TTON_Events.SendSkyrimNetEvent(strArg, akSpeaker)
 
     bool isUndressing = OStimNet.IsThreadUndressing(ThreadID)
-    bool pendingUndress = StorageUtil.IntListRemove(none, "TTONUndressing_PendingStart", ThreadID) > 0
+    bool pendingUndress = StorageUtil.IntListRemove(none, "TTONUndressing_PendingStart", ThreadID, true) > 0
     Actor[] actors = OThread.GetActors(ThreadID)
     ObjectReference furn = OThread.GetFurniture(ThreadID)
     if((isUndressing || pendingUndress) && actors.length == 2 && !furn)
-        StorageUtil.IntListAdd(none, "TTONUndressing_ActiveThreads", ThreadID)
-        StorageUtil.IntListRemove(none, "TTONUndressing_InterruptedThreads", ThreadID)
+        StorageUtil.IntListAdd(none, "TTONUndressing_ActiveThreads", ThreadID, false)
+        StorageUtil.IntListRemove(none, "TTONUndressing_InterruptedThreads", ThreadID, true)
         TTON_Undress.SmartUndress(ThreadID, actors)
     endif
 EndEvent
@@ -122,6 +123,20 @@ Event OStimNetStop(string eventName, string strArg, float numArg, Form akSpeaker
     int ThreadID = numArg as int
     TTON_Debug.debug("Received OStimNet stop event, thread id: " + ThreadID)
     TTON_Events.SendSkyrimNetEvent(strArg, akSpeaker)
+    if(OThread.GetThreadCount() == 0)
+        TTON_IsOstimActive.SetValue(0.0)
+        TTON_Spectators.CleanAllSpectatorsStorage()
+    endif
+EndEvent
+
+Event OStimNetCancelled(string eventName, string strArg, float numArg, Form akSpeaker)
+    int ThreadID = numArg as int
+    TTON_Debug.debug("Received OStimNet cancelled event, thread id: " + ThreadID)
+    StorageUtil.IntListRemove(none, "TTONUndressing_PendingStart", ThreadID, true)
+    if(OThread.GetThreadCount() == 0)
+        TTON_IsOstimActive.SetValue(0.0)
+        TTON_Spectators.CleanAllSpectatorsStorage()
+    endif
 EndEvent
 
 ; Custom OStimNet event for scene changes, fires on scene change already have debounce mechanism.
@@ -166,10 +181,18 @@ EndEvent
 Event OStimEnd(string eventName, string json, float numArg, Form sender)
     TTON_Debug.debug("Received OStim end event, thread id: " + numArg + ", data: " + json)
     int ThreadID = numArg as int
-    StorageUtil.IntListAdd(none, "TTONUndressing_InterruptedThreads", ThreadID)
-    if(OThread.GetThreadCount() == 0)
+    StorageUtil.IntListRemove(none, "TTONUndressing_PendingStart", ThreadID, true)
+    if(StorageUtil.IntListHas(none, "TTONUndressing_ActiveThreads", ThreadID))
+        StorageUtil.IntListAdd(none, "TTONUndressing_InterruptedThreads", ThreadID, false)
+    endif
+    string originator = OStimNet.JsonGetString(json, "originator")
+    bool isMigration = (originator == "add" || originator == "remove" || originator == "swap")
+    if(!isMigration && OThread.GetThreadCount() == 0)
         TTON_IsOstimActive.SetValue(0.0)
         TTON_Spectators.CleanAllSpectatorsStorage()
+    endif
+    if(originator == "add" || originator == "swap")
+        return
     endif
     Actor[] actors = OJSON.GetActors(json)
     Actor player = TTON_JData.GetPlayer()
@@ -178,7 +201,7 @@ Event OStimEnd(string eventName, string json, float numArg, Form sender)
     int i = 0
     while(i < actors.Length)
         Actor current = actors[i]
-        if(current != player)
+        if(current && current != player && !OActor.IsInOStim(current))
             SkyrimNetApi.ReinforcePackages(current)
         endif
         i += 1

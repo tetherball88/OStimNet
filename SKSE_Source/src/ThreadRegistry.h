@@ -432,7 +432,14 @@ public:
     }
 
     bool IsActive(int threadID) const {
-        return GetPhase(threadID) == ThreadPhase::Active;
+        std::lock_guard<std::recursive_mutex> lock(_mutex);
+        auto it = _threads.find(threadID);
+        return it != _threads.end() && it->second.phase == ThreadPhase::Active;
+    }
+
+    bool IsRegistered(int threadID) const {
+        std::lock_guard<std::recursive_mutex> lock(_mutex);
+        return _threads.find(threadID) != _threads.end();
     }
 
     bool IsPending(int threadID) const {
@@ -446,6 +453,41 @@ public:
         std::lock_guard<std::recursive_mutex> lock(_mutex);
         auto it = _threads.find(threadID);
         return it != _threads.end() && it->second.phase == ThreadPhase::Pending;
+    }
+
+    // Marks that ostim_thread_start arrived in ProcessEvent and its HandleStart
+    // task is queued on SKSE::TaskInterface. Closes the 1-frame window where
+    // Papyrus OnOStimStart handlers run before HandleStart drains.
+    void NotifyStartEventQueued(int threadID) {
+        if (threadID < 0) return;
+        std::lock_guard<std::recursive_mutex> lock(_mutex);
+        ++_queuedStartEvents[threadID];
+    }
+
+    void ConsumeQueuedStartEvent(int threadID) {
+        std::lock_guard<std::recursive_mutex> lock(_mutex);
+        auto it = _queuedStartEvents.find(threadID);
+        if (it == _queuedStartEvents.end()) return;
+        if (it->second <= 1) {
+            _queuedStartEvents.erase(it);
+        } else {
+            --it->second;
+        }
+    }
+
+    // Returns true while OStimNet is still resolving/activating a live thread:
+    //  - ostim_thread_start arrived and HandleStart has not finished registering yet, OR
+    //  - thread is registered in Claiming or Pending phase (not yet Active/Ended/Cleared).
+    bool IsPendingResolution(int threadID) const {
+        if (threadID < 0) return false;
+        std::lock_guard<std::recursive_mutex> lock(_mutex);
+        auto qit = _queuedStartEvents.find(threadID);
+        if (qit != _queuedStartEvents.end() && qit->second > 0) {
+            return true;
+        }
+        auto it = _threads.find(threadID);
+        return it != _threads.end() &&
+               (it->second.phase == ThreadPhase::Pending || it->second.phase == ThreadPhase::Claiming);
     }
 
     // Returns threadIDs that have been in the Pending phase longer than
@@ -550,16 +592,20 @@ public:
 
     void SetCurrentPosition(int threadID, std::string position) {
         std::lock_guard<std::recursive_mutex> lock(_mutex);
-        _threads[threadID].currentPosition = std::move(position);
+        auto it = _threads.find(threadID);
+        if (it != _threads.end()) {
+            it->second.currentPosition = std::move(position);
+        }
     }
 
     // Returns the previously stored speed, then updates it to newSpeed.
     // Returns -1 if no speed was recorded for this thread yet.
     int32_t ExchangeCurrentSpeed(int threadID, int32_t newSpeed) {
         std::lock_guard<std::recursive_mutex> lock(_mutex);
-        auto& state = _threads[threadID];
-        int32_t old = state.currentSpeed;
-        state.currentSpeed = newSpeed;
+        auto it = _threads.find(threadID);
+        if (it == _threads.end()) return newSpeed;
+        int32_t old = it->second.currentSpeed;
+        it->second.currentSpeed = newSpeed;
         return old;
     }
 
@@ -1085,7 +1131,7 @@ public:
         std::unordered_set<uint32_t> participants(newParticipantIDs.begin(), newParticipantIDs.end());
         auto& dst = _threads[newThreadID].spectators;
         for (const auto& [specID, targetID] : moved) {
-            if (participants.count(specID)) {
+            if (participants.count(specID) || (targetID != 0 && !participants.count(targetID))) {
                 _alreadyNotified.erase(specID);
                 dropped.emplace_back(specID, targetID);
             } else {
@@ -1259,6 +1305,10 @@ public:
         nw.overrideThreadType      = ThreadType::Unset;
         nw.overrideMainActors.clear();
         nw.overrideSecondaryActors.clear();
+        nw.pulloutStallActive       = false;
+        nw.pulloutEvaluationPending = false;
+        nw.pulloutEvaluatedForCycle = false;
+        nw.pulloutCueFired          = false;
 
         // Continuation threads are considered Active immediately.
         nw.phase = ThreadPhase::Active;
@@ -1310,9 +1360,29 @@ public:
                 }
             }
             nw.secondaryActors = std::move(secondary);
+            // If all previous mainActors departed (e.g. HotSwap remove), promote a remaining
+            // participant so mainActorNames is never blank in prompts or event logs.
+            if (nw.mainActors.empty()) {
+                if (!nw.secondaryActors.empty()) {
+                    nw.mainActors.push_back(nw.secondaryActors.front());
+                    nw.secondaryActors.erase(nw.secondaryActors.begin());
+                } else {
+                    for (auto* a : nw.actors.ptrs) {
+                        if (a) {
+                            nw.mainActors.push_back(a);
+                            break;
+                        }
+                    }
+                }
+            }
+            if (nw.secondaryActors.empty() && nw.mainActors.size() > 1) {
+                nw.secondaryActors.push_back(nw.mainActors.back());
+                nw.mainActors.pop_back();
+            }
             nw.pulloutDecision = old.pulloutDecision;
-            SKSE::log::info("ThreadRegistry: CopyStateForContinuation secondaryActors={} pulloutDecision={}",
-                FormatActorNames(nw.secondaryActors), PulloutDecisionToString(nw.pulloutDecision));
+            SKSE::log::info("ThreadRegistry: CopyStateForContinuation mainActors={} secondaryActors={} pulloutDecision={}",
+                FormatActorNames(nw.mainActors), FormatActorNames(nw.secondaryActors),
+                PulloutDecisionToString(nw.pulloutDecision));
         }
     }
 
@@ -1390,7 +1460,9 @@ public:
                                                 const std::string& baseDesc,
                                                 const std::string& paceTier) {
         std::lock_guard<std::recursive_mutex> lock(_mutex);
-        auto& state = _threads[threadID];
+        auto it = _threads.find(threadID);
+        if (it == _threads.end()) return {};
+        auto& state = it->second;
         SceneTransitionRecord rec;
         rec.prevSceneID         = state.lastSceneID;
         rec.prevDescription     = state.lastSceneDescription;
@@ -1403,13 +1475,17 @@ public:
         state.lastSceneDescription = baseDesc;
         state.lastPaceTier         = paceTier;
         RecordVisitedSceneUnlocked(state.visitedSceneIDs, sceneID);
-        rec.generation             = ++state.transitionGen;
+        if (rec.sceneChanged || !rec.consumedContextNote.empty()) {
+            rec.generation = ++state.transitionGen;
+        } else {
+            rec.generation = state.transitionGen;
+        }
 
         if (!baseDesc.empty()) {
             bool isDuplicateLastScene = false;
-            for (auto it = state.timeline.rbegin(); it != state.timeline.rend(); ++it) {
-                if (it->kind == TimelineEntryKind::Scene || it->kind == TimelineEntryKind::Start) {
-                    if ((!sceneID.empty() && it->sceneID == sceneID) || it->text == baseDesc) {
+            for (auto rit = state.timeline.rbegin(); rit != state.timeline.rend(); ++rit) {
+                if (rit->kind == TimelineEntryKind::Scene || rit->kind == TimelineEntryKind::Start) {
+                    if ((!sceneID.empty() && rit->sceneID == sceneID) || rit->text == baseDesc) {
                         isDuplicateLastScene = true;
                     }
                     break;
@@ -1432,7 +1508,9 @@ public:
                                                        const std::string& newBaseDesc,
                                                        const std::string& paceTier) {
         std::lock_guard<std::recursive_mutex> lock(_mutex);
-        auto& state = _threads[threadID];
+        auto it = _threads.find(threadID);
+        if (it == _threads.end()) return {};
+        auto& state = it->second;
         SceneTransitionRecord rec;
         rec.prevSceneID         = state.lastSceneID;
         rec.prevDescription     = state.lastSceneDescription;
@@ -1531,7 +1609,8 @@ public:
 
     uint64_t BumpTransitionGeneration(int threadID) {
         std::lock_guard<std::recursive_mutex> lock(_mutex);
-        return ++_threads[threadID].transitionGen;
+        auto it = _threads.find(threadID);
+        return it != _threads.end() ? ++it->second.transitionGen : 0;
     }
 
     bool TryConsumeCommentCooldown(int threadID, int cooldownSeconds) {
@@ -1712,6 +1791,7 @@ public:
         std::lock_guard<std::recursive_mutex> lock(_mutex);
         _threads.clear();
         _claimRecords.clear();
+        _queuedStartEvents.clear();
         _alreadyNotified.clear();
         _suppressedSpectators.clear();
         _actorCues.clear();
@@ -1976,6 +2056,7 @@ private:
     int _nextClaimToken = 1;
     std::unordered_map<int, ClaimRecord>  _claimRecords;  // token  -> pre-start data
     std::unordered_map<int, ThreadState>  _threads;       // threadID -> runtime state
+    std::unordered_map<int, uint32_t>     _queuedStartEvents; // threadID -> in-flight ostim_thread_start AddTask count
     // Global scan-dedup: spectatorFormIDs that have been assigned (ostimnet_add_spectator fired).
     // Not per-thread because a spectator can only watch one thread at a time.
     std::unordered_set<RE::FormID>        _alreadyNotified;

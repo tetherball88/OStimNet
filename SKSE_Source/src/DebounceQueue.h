@@ -226,20 +226,28 @@ public:
     // Thread end grace period API
     // =========================================================================
 
-    // Schedule a deferred thread-end callback after `grace` (default 5s).
+    // Schedule a deferred thread-end callback after `grace` (default 5s of unpaused time).
     // If a continuation starts in time, call CancelThreadEndGrace(threadID).
     void PostThreadEndGrace(int threadID, std::chrono::milliseconds grace = std::chrono::seconds(5)) {
         std::lock_guard<std::mutex> lk(_mutex);
-        _pendingThreadEndGrace.insert(threadID);
-        RescheduleUnderLock({EventType::ThreadEndGrace, threadID}, grace);
+        const auto now = Clock::now();
+        if (!_pendingThreadEndGrace.empty()) {
+            auto dt = std::chrono::duration_cast<std::chrono::milliseconds>(now - _lastGraceTick);
+            if (!IsGamePaused() && dt.count() > 0) {
+                for (auto& [tid, rem] : _pendingThreadEndGrace) {
+                    rem = (rem > dt) ? (rem - dt) : std::chrono::milliseconds(0);
+                }
+            }
+        }
+        _lastGraceTick = now;
+        _pendingThreadEndGrace[threadID] = grace;
+        _cv.notify_one();
     }
 
     // Cancel a pending thread-end grace timer. Returns true if one was pending.
     bool CancelThreadEndGrace(int threadID) {
         std::lock_guard<std::mutex> lk(_mutex);
-        bool erased = _pendingThreadEndGrace.erase(threadID) > 0;
-        CancelUnderLock({EventType::ThreadEndGrace, threadID});
-        return erased;
+        return _pendingThreadEndGrace.erase(threadID) > 0;
     }
 
     // Returns true if any thread is currently waiting in its stop grace period.
@@ -263,7 +271,6 @@ public:
         CancelUnderLock({EventType::SceneChange, threadID});
         CancelUnderLock({EventType::Climax, threadID});
         CancelUnderLock({EventType::SpeedChange, threadID});
-        CancelUnderLock({EventType::ThreadEndGrace, threadID});
     }
 
     // =========================================================================
@@ -365,10 +372,11 @@ private:
     std::unordered_map<EventKey, uint64_t, EventKeyHash> _currentGeneration;
 
     // Per-thread pending data — accessed under _mutex
-    std::unordered_map<int, std::string>   _pendingSceneID;
-    std::unordered_map<int, PendingClimax> _pendingClimax;
-    std::unordered_map<int, int32_t>       _pendingSpeed;
-    std::unordered_set<int>                _pendingThreadEndGrace;
+    std::unordered_map<int, std::string>               _pendingSceneID;
+    std::unordered_map<int, PendingClimax>             _pendingClimax;
+    std::unordered_map<int, int32_t>                   _pendingSpeed;
+    std::unordered_map<int, std::chrono::milliseconds> _pendingThreadEndGrace;
+    TimePoint                                          _lastGraceTick{Clock::now()};
 
     struct ProximityPauseState { bool wasInAutoMode; };
     std::unordered_map<int, ProximityPauseState> _proximityPaused;
@@ -429,23 +437,66 @@ private:
         int32_t         speed{0}; // SpeedChange only
     };
 
+    static bool IsGamePaused() {
+        auto* mainSingleton = RE::Main::GetSingleton();
+        auto* uiSingleton   = RE::UI::GetSingleton();
+        return (uiSingleton && uiSingleton->GameIsPaused()) ||
+               (mainSingleton && !mainSingleton->GetRuntimeData().gameActive);
+    }
+
     void ThreadProc() {
         SKSE::log::info("DebounceQueue: background thread started");
         std::unique_lock<std::mutex> lk(_mutex);
+        _lastGraceTick = Clock::now();
 
         while (_active.load(std::memory_order_relaxed)) {
-            // Sleep until the next scheduled entry, or indefinitely if the queue is empty.
-            if (_queue.empty()) {
+            // Sleep until the next scheduled entry, or indefinitely if both queues are empty.
+            if (_queue.empty() && _pendingThreadEndGrace.empty()) {
                 _cv.wait(lk);
+                _lastGraceTick = Clock::now();
                 continue;
             }
-            auto wakeAt = _queue.top().fireAt;
+
+            auto now = Clock::now();
+            TimePoint wakeAt = !_queue.empty()
+                ? _queue.top().fireAt
+                : (now + std::chrono::milliseconds(250));
+            if (!_pendingThreadEndGrace.empty()) {
+                auto graceWake = now + std::chrono::milliseconds(250);
+                if (graceWake < wakeAt) {
+                    wakeAt = graceWake;
+                }
+            }
             _cv.wait_until(lk, wakeAt);
 
             if (!_active.load(std::memory_order_relaxed)) break;
 
-            auto now = Clock::now();
+            now = Clock::now();
             std::vector<FireData> toFire;
+
+            // Advance pause-aware thread-end grace timers (paused/menu time does not count).
+            if (!_pendingThreadEndGrace.empty()) {
+                auto dt = std::chrono::duration_cast<std::chrono::milliseconds>(now - _lastGraceTick);
+                if (dt.count() < 0) dt = std::chrono::milliseconds(0);
+                _lastGraceTick = now;
+
+                if (!IsGamePaused() && dt.count() > 0) {
+                    for (auto it = _pendingThreadEndGrace.begin(); it != _pendingThreadEndGrace.end();) {
+                        if (it->second <= dt) {
+                            FireData fd;
+                            fd.type     = EventType::ThreadEndGrace;
+                            fd.threadID = it->first;
+                            toFire.push_back(std::move(fd));
+                            it = _pendingThreadEndGrace.erase(it);
+                        } else {
+                            it->second -= dt;
+                            ++it;
+                        }
+                    }
+                }
+            } else {
+                _lastGraceTick = now;
+            }
 
             while (!_queue.empty() && _queue.top().fireAt <= now) {
                 auto entry = _queue.top();
@@ -481,8 +532,6 @@ private:
                         fd.speed = sit->second;
                         _pendingSpeed.erase(sit);
                     }
-                } else if (entry.type == EventType::ThreadEndGrace) {
-                    _pendingThreadEndGrace.erase(entry.threadID);
                 } else if (entry.type == EventType::SpectatorScan) {
                     // Self-reschedule the periodic scan while still under the lock.
                     ScheduleNextScanUnderLock();

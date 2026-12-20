@@ -95,22 +95,46 @@ inline std::string BuildContinueThread(int oldThreadID,
         }
     }
 
+    std::unordered_set<uint32_t> newFormIDs;
     std::vector<RE::Actor*> joinedActors;
-    for (auto* a : store.GetActorPtrs(newThreadID))
-        if (a && !oldFormIDs.count(a->GetFormID()))
+    for (auto* a : store.GetActorPtrs(newThreadID)) {
+        if (!a) continue;
+        newFormIDs.insert(a->GetFormID());
+        if (!oldFormIDs.count(a->GetFormID())) {
             joinedActors.push_back(a);
+        }
+    }
 
-    const std::string oldNames    = ThreadDataStore::FormatActorNames(oldActors);
-    const std::string joinedNames = ThreadDataStore::FormatActorNames(joinedActors);
+    std::vector<RE::Actor*> departedActors;
+    std::vector<RE::Actor*> remainingOldActors;
+    for (auto* a : oldActors) {
+        if (!a) continue;
+        if (newFormIDs.count(a->GetFormID())) {
+            remainingOldActors.push_back(a);
+        } else {
+            departedActors.push_back(a);
+        }
+    }
+
+    const std::string oldNames       = ThreadDataStore::FormatActorNames(oldActors);
+    const std::string joinedNames    = ThreadDataStore::FormatActorNames(joinedActors);
+    const std::string departedNames  = ThreadDataStore::FormatActorNames(departedActors);
+    const std::string remainingNames = ThreadDataStore::FormatActorNames(remainingOldActors);
 
     const ThreadType newType = store.GetThreadType(newThreadID);
     const std::string activityNoun = (newType == ThreadType::Dance) ? "dance" : "intimate encounter";
 
     std::string msg;
-    if (!joinedNames.empty() && !oldNames.empty()) {
+    if (!joinedNames.empty() && !departedNames.empty()) {
+        msg = departedNames + " left the ongoing " + activityNoun + " and " + joinedNames + " joined in.";
+    } else if (!joinedNames.empty() && !oldNames.empty()) {
         msg = joinedNames + " joined " + oldNames + " in the ongoing " + activityNoun + ".";
     } else if (!joinedNames.empty()) {
         msg = joinedNames + " joined the ongoing " + activityNoun + ".";
+    } else if (!departedNames.empty() && !remainingNames.empty()) {
+        msg = departedNames + " left the ongoing " + activityNoun + ", leaving " + remainingNames + " to continue.";
+    } else if (!departedNames.empty()) {
+        msg = departedNames + " left the ongoing " + activityNoun + ".";
     } else if (!oldNames.empty()) {
         msg = "Participants in " + oldNames + "'s " + activityNoun + " shifted roles.";
     } else {

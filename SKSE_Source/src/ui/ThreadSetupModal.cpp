@@ -319,7 +319,11 @@ namespace OStimNet::UI {
                 if (g_ostimThreadInterface &&
                     !g_ostimThreadInterface->IsThreadValid(static_cast<std::uint32_t>(threadID))) {
                     SKSE::log::warn("[ThreadSetupModal] External thread {} is no longer valid in OStim", threadID);
-                    storeInner.ClearThread(threadID);
+                    if (auto* listener = OStimEventListener::GetInstance()) {
+                        listener->CancelPendingThread(threadID);
+                    } else {
+                        storeInner.ClearThread(threadID);
+                    }
                     return;
                 }
 

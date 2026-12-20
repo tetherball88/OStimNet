@@ -65,12 +65,12 @@ Function SmartUndress(int ThreadID, Actor[] actors) global
     SmartUndressingMain(ThreadID, main)
 
     if(!OThread.IsRunning(ThreadID) || StorageUtil.IntListHas(none, "TTONUndressing_InterruptedThreads", ThreadID) || !StorageUtil.IntListHas(none, "TTONUndressing_ActiveThreads", ThreadID))
-        StorageUtil.IntListRemove(none, "TTONUndressing_ActiveThreads", ThreadID)
-        StorageUtil.IntListRemove(none, "TTONUndressing_InterruptedThreads", ThreadID)
+        StorageUtil.IntListRemove(none, "TTONUndressing_ActiveThreads", ThreadID, true)
+        StorageUtil.IntListRemove(none, "TTONUndressing_InterruptedThreads", ThreadID, true)
         OStimNet.ClearPrefetchedPostUndressScene(ThreadID)
         return
     endif
-    StorageUtil.IntListRemove(none, "TTONUndressing_ActiveThreads", ThreadID)
+    StorageUtil.IntListRemove(none, "TTONUndressing_ActiveThreads", ThreadID, true)
 
     Actor[] sortedActors = OActorUtil.Sort(actors, OActorUtil.EmptyArray())
     string threadIntent = OStimNet.GetThreadIntent(ThreadID)
@@ -113,8 +113,8 @@ Function SmartUndressing(int ThreadID, Actor target, string approach, bool isMai
     int i = 0
     while(i < undressStages.length)
         if(StorageUtil.IntListHas(none, "TTONUndressing_InterruptedThreads", ThreadID))
-            StorageUtil.IntListRemove(none, "TTONUndressing_ActiveThreads", ThreadID)
-            StorageUtil.IntListRemove(none, "TTONUndressing_InterruptedThreads", ThreadID)
+            StorageUtil.IntListRemove(none, "TTONUndressing_ActiveThreads", ThreadID, true)
+            StorageUtil.IntListRemove(none, "TTONUndressing_InterruptedThreads", ThreadID, true)
             TTON_Debug.debug("SmartUndressing: Thread " + ThreadID + " has been interrupted. Stopping undressing.")
             return
         endif
