@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.11.2
+
+### Changed
+
+- **Proposed Scene Details in Mid-Scene Confirmation Modals** — Mid-scene change confirmation modals (`ChangeSexScene`, `ChangeSexSceneIntent`, and `ChangeDance`) now resolve the target animation beforehand and show the proposed scene or dance description, formatted position or dance style, and proposed role lead directly in the modal details box, as well as including the declined proposal and target intent in `Decline (Explain)` context.
+
+### Fixed
+
+- **Mid-Scene Proposer Cooldowns, Initiator Resolution & Lifecycle Guards** — Fixed mid-scene action edge cases and modal cleanup:
+  - Fixed position display formatting for glossed and compound OStim positions (e.g., `Butterfly (missionary, receiver's hips raised)`, `Reverse Cowgirl`, `Doggy Style`) and dance styles.
+  - Fixed player-initiated mid-scene changes bypassing NPC action cooldowns or displaying self-referential confirmation/decline text, resolved missing or out-of-thread `initiator` parameters cleanly, and passed the new role lead into intent-change RAG searches.
+  - Added undressing guards to `ChangeSexSceneIntent` eligibility and mid-scene actions, skipped no-op proposals that match the currently playing animation, passed target intent details into `JoinOngoingSex` confirmation modals, and immediately dismissed open mid-scene modals when an OStim thread ends.
+
+---
+
 ## v2.11.1
 
 ### Added
