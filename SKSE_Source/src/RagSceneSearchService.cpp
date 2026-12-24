@@ -118,23 +118,17 @@ std::string DescribeAnatomyForPrompt(const std::string& sexLabel) {
     return sexLabel;
 }
 
-bool ComputeIsFemDom(RE::Actor* leadMain, const std::vector<RE::Actor*>& allParticipants) {
+bool ComputeIsFemDom(RE::Actor* leadMain, uint32_t slot0FormID) {
     if (!leadMain) return false;
     auto* base = leadMain->GetActorBase();
     if (!base || base->GetSex() != RE::SEX::kFemale) return false;
-    // A futa in male role dominating non-schlonged female partner(s) occupies Slot 0 (standard dom),
-    // not Slot 1 (femdom). Only treat as femdom when the leading female is not the sole male-role actor.
+    // A futa with futaUseMaleRole occupying Slot 0 is already in the standard dominant/male slot
+    // (whether leading a female, another futa, or a male); requiring the "femdom" tag would pick
+    // MF scenes where Slot 1 (the submissive) dominates Slot 0. Only treat a male-role futa as
+    // femdom when another schlonged actor occupies Slot 0 ahead of her (e.g. an ongoing [Male, Futa]
+    // thread shifting intent to futa-led dom).
     if (ActorUtils::HasSchlong(leadMain) && ActorUtils::IsFutaMaleRoleEnabled()) {
-        bool otherHasSchlong = false;
-        for (RE::Actor* p : allParticipants) {
-            if (p && p != leadMain && ActorUtils::HasSchlong(p)) {
-                otherHasSchlong = true;
-                break;
-            }
-        }
-        if (!otherHasSchlong) {
-            return false;
-        }
+        return slot0FormID != 0 && slot0FormID != leadMain->GetFormID();
     }
     return true;
 }
@@ -986,7 +980,8 @@ RE::BSScript::LatentStatus RagSceneSearchService::SearchSceneLatent(
 
     const uint32_t initiatorFID = params.initiator ? params.initiator->GetFormID() : 0;
     if (!params.mainActors.empty() && params.mainActors[0]) {
-        isFemDom = ComputeIsFemDom(params.mainActors[0], params.actors);
+        const uint32_t slot0FID = slots.empty() ? 0 : slots[0].formID;
+        isFemDom = ComputeIsFemDom(params.mainActors[0], slot0FID);
     }
 
     std::vector<std::pair<std::string, std::string>> nameAndSex;
@@ -1317,7 +1312,8 @@ RE::BSScript::LatentStatus RagSceneSearchService::ConsumePostUndressSceneLatent(
     bool isFemDom   = false;
     std::vector<int> dominantSlots;
     if (!mainActors.empty() && mainActors[0]) {
-        isFemDom = ComputeIsFemDom(mainActors[0], sortedActors);
+        const uint32_t slot0FID = slotFormIDs.empty() ? 0 : slotFormIDs[0];
+        isFemDom = ComputeIsFemDom(mainActors[0], slot0FID);
         for (size_t i = 0; i < slotFormIDs.size(); ++i) {
             for (RE::Actor* m : mainActors) {
                 if (m && m->GetFormID() == slotFormIDs[i]) {
@@ -1484,19 +1480,6 @@ void RagSceneSearchService::SearchAfterglowSceneAsync(
     slotFormIDs.reserve(actorCount);
     slotNames.reserve(actorCount);
 
-    std::vector<RE::Actor*> threadActorPtrs;
-    threadActorPtrs.reserve(actorCount);
-    for (uint32_t i = 0; i < actorCount; ++i) {
-        if (RE::Actor* a = RE::TESForm::LookupByID<RE::Actor>(actorBuf[i].formID)) {
-            threadActorPtrs.push_back(a);
-        }
-    }
-
-    bool isFemDom = false;
-    if (!mainActors.empty() && mainActors[0]) {
-        isFemDom = ComputeIsFemDom(mainActors[0], threadActorPtrs);
-    }
-
     for (uint32_t i = 0; i < actorCount; ++i) {
         RE::Actor* actor = RE::TESForm::LookupByID<RE::Actor>(actorBuf[i].formID);
         if (!actor) continue;
@@ -1530,6 +1513,11 @@ void RagSceneSearchService::SearchAfterglowSceneAsync(
     if (slotFormIDs.size() < 2) {
         finishEmpty();
         return;
+    }
+
+    bool isFemDom = false;
+    if (!mainActors.empty() && mainActors[0]) {
+        isFemDom = ComputeIsFemDom(mainActors[0], slotFormIDs[0]);
     }
 
     std::string effectiveSourceScene = sourceSceneId;

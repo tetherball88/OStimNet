@@ -13,6 +13,7 @@
 #include <Windows.h>
 #include <winver.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <sstream>
@@ -23,25 +24,41 @@ namespace OStimNet {
 
     namespace {
 
-        std::string QueryDllFileVersion(const wchar_t* moduleName) {
-            HMODULE hMod = ::GetModuleHandleW(moduleName);
+        std::wstring QueryModulePath(HMODULE hMod) {
             if (!hMod) {
                 return {};
             }
 
-            wchar_t pathBuf[MAX_PATH]{};
-            if (::GetModuleFileNameW(hMod, pathBuf, MAX_PATH) == 0) {
+            std::wstring pathBuf(MAX_PATH, L'\0');
+            while (pathBuf.size() <= 32768) {
+                const DWORD len = ::GetModuleFileNameW(hMod, pathBuf.data(), static_cast<DWORD>(pathBuf.size()));
+                if (len == 0) {
+                    return {};
+                }
+                if (len < pathBuf.size()) {
+                    pathBuf.resize(len);
+                    return pathBuf;
+                }
+                pathBuf.resize(pathBuf.size() * 2, L'\0');
+            }
+            return {};
+        }
+
+        std::string QueryDllFileVersion(const wchar_t* moduleName) {
+            HMODULE hMod = ::GetModuleHandleW(moduleName);
+            const std::wstring modulePath = QueryModulePath(hMod);
+            if (modulePath.empty()) {
                 return {};
             }
 
             DWORD handle = 0;
-            const DWORD verSize = ::GetFileVersionInfoSizeW(pathBuf, &handle);
+            const DWORD verSize = ::GetFileVersionInfoSizeW(modulePath.c_str(), &handle);
             if (verSize == 0) {
                 return {};
             }
 
             std::vector<std::uint8_t> verData(verSize);
-            if (!::GetFileVersionInfoW(pathBuf, 0, verSize, verData.data())) {
+            if (!::GetFileVersionInfoW(modulePath.c_str(), 0, verSize, verData.data())) {
                 return {};
             }
 
@@ -85,17 +102,31 @@ namespace OStimNet {
 
     void RequirementsCheck::Evaluate() {
         std::vector<RequirementIssue> found;
+        auto* dh = RE::TESDataHandler::GetSingleton();
+
+        // 0. TT_OStimNet.esp (OStimNet's own plugin forms: packages, keywords, pending/spectator factions)
+        if (dh && !dh->LookupModByName("TT_OStimNet.esp")) {
+            found.push_back({
+                RequirementSeverity::Critical,
+                "TT_OStimNet.esp",
+                "Plugin is missing or disabled in your load order.",
+                "Enable TT_OStimNet.esp in your mod manager."
+            });
+        }
 
         // 1. OStim Standalone
-        if (!g_ostimThreadInterface) {
+        if (!g_ostimThreadInterface || (dh && !dh->LookupModByName("OStim.esp"))) {
             const std::string ver = QueryDllFileVersion(L"OStim.dll");
+            const bool missingEsp = g_ostimThreadInterface && dh && !dh->LookupModByName("OStim.esp");
             found.push_back({
                 RequirementSeverity::Critical,
                 "OStim Standalone",
-                ver.empty()
-                    ? "Not installed or SKSE Thread API unavailable."
-                    : ("SKSE Thread API unavailable" + FormatInstalledSuffix(ver) + "."),
-                "Install or update OStim Standalone."
+                missingEsp
+                    ? "OStim.esp is disabled in your load order."
+                    : (ver.empty()
+                        ? "Not installed or SKSE Thread API unavailable."
+                        : ("SKSE Thread API unavailable" + FormatInstalledSuffix(ver) + ".")),
+                "Install or update OStim Standalone and ensure OStim.esp is enabled."
             });
         }
 
@@ -185,7 +216,27 @@ namespace OStimNet {
             }
         }
 
-        // 5. Magelight UI (v0.28.0+ / MagelightApi4)
+        // 5. PapyrusUtil SE (required for PapyrusUtil, StorageUtil, and ActorUtil package overrides)
+        if (!::GetModuleHandleW(L"PapyrusUtil.dll")) {
+            found.push_back({
+                RequirementSeverity::Critical,
+                "PapyrusUtil SE",
+                "Not installed or PapyrusUtil.dll failed to load.",
+                "Install or update PapyrusUtil SE matching your Skyrim version."
+            });
+        }
+
+        // 6. powerofthree's Papyrus Extender (required for PO3_SKSEFunctions linked-ref furniture/spectator routing)
+        if (!::GetModuleHandleW(L"po3_PapyrusExtender.dll")) {
+            found.push_back({
+                RequirementSeverity::Critical,
+                "powerofthree's Papyrus Extender",
+                "Not installed or po3_PapyrusExtender.dll failed to load.",
+                "Install or update powerofthree's Papyrus Extender matching your Skyrim version."
+            });
+        }
+
+        // 7. Magelight UI (v0.28.0+ / MagelightApi4)
         if (!UI::UIManager::GetSingleton().IsInitialized()) {
             HMODULE hMagelight = ::GetModuleHandleW(L"Magelight.dll");
             const std::string ver = QueryDllFileVersion(L"Magelight.dll");
@@ -265,8 +316,11 @@ namespace OStimNet {
             return i.severity == RequirementSeverity::Critical;
         });
 
-        // If Magelight UI is available, show a clear structured modal once per session.
-        if (UI::UIManager::GetSingleton().IsInitialized()) {
+        // If Magelight UI is initialized AND its DOM bundle is loaded, show a structured modal once per session.
+        // Checking IsDomReady() ensures a missing/broken UI HTML bundle falls back to HUD notifications instead
+        // of requesting pausing UI mode on an empty view.
+        auto& uiMgr = UI::UIManager::GetSingleton();
+        if (uiMgr.IsInitialized() && uiMgr.IsDomReady()) {
             const auto* decl = SKSE::PluginDeclaration::GetSingleton();
             const std::string verStr = decl ? ("OStimNet v" + decl->GetVersion().string()) : "OStimNet";
 
@@ -276,6 +330,7 @@ namespace OStimNet {
             req.subtitle = verStr;
             req.tone = hasCritical ? UI::ModalTone::Danger : UI::ModalTone::Warning;
             req.size = UI::ModalSize::Md;
+            req.defaultCancelButtonIndex = 0;
             req.message = hasCritical
                 ? "One or more required mods are missing or outdated. Core OStimNet features (such as starting or changing scenes) will not work properly until you update them."
                 : "One or more required mods are missing or outdated. Some OStimNet features may not work until you update them.";

@@ -27,6 +27,14 @@ string Function SanitizeRagJsonField(string val) global
     return val
 EndFunction
 
+bool Function IsOStimGlobalEnabled(int localFormID, bool defaultVal = true) global
+    GlobalVariable g = Game.GetFormFromFile(localFormID, "OStim.esp") as GlobalVariable
+    if(!g)
+        return defaultVal
+    endif
+    return g.GetValue() != 0.0
+EndFunction
+
 bool Function IsMaleRoleFemalePair(Actor[] sortedActors) global
     if(!sortedActors || sortedActors.Length != 2 || !sortedActors[0] || !sortedActors[1])
         return false
@@ -34,14 +42,14 @@ bool Function IsMaleRoleFemalePair(Actor[] sortedActors) global
     if(sortedActors[1].GetActorBase().GetSex() != 1 || OActorUtil.HasSchlong(sortedActors[1]))
         return false
     endif
+    if(!OActorUtil.HasSchlong(sortedActors[0]))
+        return false
+    endif
     if(sortedActors[0].GetActorBase().GetSex() == 0)
         return true
     endif
-    if(OActorUtil.HasSchlong(sortedActors[0]))
-        GlobalVariable futaMaleRole = Game.GetFormFromFile(0xE48, "OStim.esp") as GlobalVariable
-        return !futaMaleRole || futaMaleRole.GetValue() != 0.0
-    endif
-    return false
+    bool customGenitalSex = (Game.GetModByName("Schlongs of Skyrim.esp") != 255 && IsOStimGlobalEnabled(0xE04, true)) || (Game.GetModByName("TheNewGentleman.esp") != 255 && IsOStimGlobalEnabled(0xECC, true))
+    return customGenitalSex && IsOStimGlobalEnabled(0xE48, true)
 EndFunction
 
 string Function BuildRagParamsJson(string mode, string furn, bool forceFurn, string activity, string intent, bool alreadySorted, bool isStart, bool isGroupJoin, int threadID, string danceType = "") global
@@ -101,26 +109,37 @@ int function StartOstimSex(Actor[] dom = none, Actor[] sub = none, string intent
     if(furn)
         TTON_Debug.debug("StartOstim: waiting for actors to be near furniture before starting scene. Furniture: " + furn)
         int stucktimer = 0
-        Actor target = actors[0]
-        if(target == player)
-            if(actors.Length > 1)
-                target = actors[1]
-            else
-                target = none
-            endif
-        endif
         int startGen = OStimNet.GetLocationGeneration()
-        while (target && target != player && target.GetDistance(furn) > 160 && stucktimer <= 10)
-            if (startGen != OStimNet.GetLocationGeneration())
-                TTON_Debug.info("Player moved to another location while waiting for actors to reach furniture. Canceling scene.")
-                StorageUtil.FormListRemove(none, "TTON_FurnitureList", furn)
-                TTON_Utils.SetActorsPending(actors, false)
-                TTON_Utils.FreeParticipants(actors)
-                return -1
+        bool waitingForArrival = true
+        while (waitingForArrival && stucktimer <= 10)
+            Actor farthestTarget = none
+            float farthestDist = 0.0
+            int wIdx = 0
+            while (wIdx < actors.Length)
+                Actor candidate = actors[wIdx]
+                if (candidate && candidate != player)
+                    float d = candidate.GetDistance(furn)
+                    if (d > 160.0 && d > farthestDist)
+                        farthestTarget = candidate
+                        farthestDist = d
+                    endif
+                endif
+                wIdx += 1
+            endwhile
+            if (!farthestTarget)
+                waitingForArrival = false
+            else
+                if (startGen != OStimNet.GetLocationGeneration())
+                    TTON_Debug.info("Player moved to another location while waiting for actors to reach furniture. Canceling scene.")
+                    StorageUtil.FormListRemove(none, "TTON_FurnitureList", furn)
+                    TTON_Utils.SetActorsPending(actors, false)
+                    TTON_Utils.FreeParticipants(actors)
+                    return -1
+                endif
+                TTON_Debug.debug("StartOstim: actor " + farthestTarget + " is not near furniture yet. Distance: " + farthestDist + ". Waiting...")
+                stucktimer += 1
+                Utility.Wait(5.0)
             endif
-            TTON_Debug.debug("StartOstim: actor " + target + " is not near furniture yet. Distance: " + target.GetDistance(furn) + ". Waiting...")
-            stucktimer += 1
-            Utility.Wait(5.0)
         endwhile
         TTON_Debug.debug("Finished waiting for actors to be near furniture. Stucktimer: " + stucktimer)
     endif
@@ -456,7 +475,7 @@ int Function EscalateThreadToSex(int oldThreadID, Actor[] main, Actor[] secondar
         TTON_Debug.info("EscalateThreadToSex: escalating Dance thread " + oldThreadID + " in-place to Sexual (intent=" + intent + ")")
         int ragStartGen = OStimNet.GetLocationGeneration()
         string nextScene = ""
-        bool doSmartUndress = (curFurnType == "" && canUseDefaultUndress)
+        bool doSmartUndress = (curFurnType == "" && undressEnabled && undressMode == "true" && IsMaleRoleFemalePair(currentActors) && OStimNavigator.IsSceneLoaded("OStim2PStandingApartMF"))
         if(!doSmartUndress)
             string sexParams = BuildRagParamsJson("sex", curFurnType, curFurnType != "", "", intent, true, true, false, oldThreadID)
             nextScene = OStimNet.SearchSceneRAG(currentActors, main, leadActor, sexParams, reason)

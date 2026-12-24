@@ -143,17 +143,18 @@ inline bool IsFuta(RE::Actor* actor) {
     return base && (base->GetSex() == RE::SEX::kFemale) && HasSchlong(actor);
 }
 
-/// Returns true if the actor can occupy OStim's male slot (base male, or futa with futaUseMaleRole).
+/// Returns true if the actor can occupy OStim's schlonged male slot (schlonged male, or futa with futaUseMaleRole).
 inline bool CanTakeMaleRole(RE::Actor* actor) {
     if (!actor) return false;
     auto* base = actor->GetActorBase();
-    if (!base) return false;
+    if (!base || !HasSchlong(actor)) return false;
     if (base->GetSex() == RE::SEX::kMale) return true;
-    return base->GetSex() == RE::SEX::kFemale && HasSchlong(actor) && IsFutaMaleRoleEnabled();
+    return base->GetSex() == RE::SEX::kFemale && IsFutaMaleRoleEnabled();
 }
 
-/// Returns true if a 2-actor group forms a male-role + female-role pair compatible with
-/// MF scenes such as OStim2PStandingApartMF (either male + female, or futa-in-male-role + female).
+/// Returns true if a 2-actor group forms a male-role + female-role pair that OActorUtil.Sort
+/// places in [male-role, female] order for MF scenes such as OStim2PStandingApartMF
+/// (accounting for OStim's PlayerAlwaysDomStraight 0xDEF and PlayerAlwaysSubStraight 0xDF0).
 inline bool IsMaleRoleFemalePair(const std::vector<uint32_t>& participantFIDs) {
     if (participantFIDs.size() != 2) return false;
     RE::Actor* a0 = RE::TESForm::LookupByID<RE::Actor>(participantFIDs[0]);
@@ -163,8 +164,31 @@ inline bool IsMaleRoleFemalePair(const std::vector<uint32_t>& participantFIDs) {
         auto* base = a->GetActorBase();
         return base && (base->GetSex() == RE::SEX::kFemale) && !HasSchlong(a);
     };
-    return (CanTakeMaleRole(a0) && isNonSchlongFemale(a1)) ||
-           (CanTakeMaleRole(a1) && isNonSchlongFemale(a0));
+
+    RE::Actor* maleRole   = nullptr;
+    RE::Actor* femaleRole = nullptr;
+    if (CanTakeMaleRole(a0) && isNonSchlongFemale(a1)) {
+        maleRole   = a0;
+        femaleRole = a1;
+    } else if (CanTakeMaleRole(a1) && isNonSchlongFemale(a0)) {
+        maleRole   = a1;
+        femaleRole = a0;
+    } else {
+        return false;
+    }
+
+    // Mirror OStim ActorUtil::sort straight-pair player slot overrides:
+    // - PlayerAlwaysDomStraight (0xDEF) swaps a female player to Slot 0 -> [female, maleRole]
+    // - PlayerAlwaysSubStraight (0xDF0, when !0xDEF) swaps a male-role player to Slot 1 -> [female, maleRole]
+    const bool playerAlwaysDomStraight = detail::ReadOStimGlobalBool(0xDEF, false);
+    if (femaleRole->IsPlayerRef() && playerAlwaysDomStraight) {
+        return false;
+    }
+    if (maleRole->IsPlayerRef() && !playerAlwaysDomStraight &&
+        detail::ReadOStimGlobalBool(0xDF0, false)) {
+        return false;
+    }
+    return true;
 }
 
 /// Returns true (and trace-logs) if actor is blocked from starting a new encounter
