@@ -6,6 +6,10 @@
 {% if is_change_dance_available(npc.UUID) == "available" -%}
 {% set _items = append(_items, "change dance move, routine, or style") -%}
 {% endif -%}
+{% set _canVampBite = is_change_vampire_bite_available(npc.UUID) == "available" -%}
+{% if _canVampBite -%}
+{% set _items = append(_items, "switch to a vampire bite / blood-feeding neck bite") -%}
+{% endif -%}
 {% if is_sex_scene_pace_change_available(npc.UUID) == "available" -%}
 {% set _items = append(_items, "change speed/pace") -%}
 {% endif -%}
@@ -36,9 +40,9 @@
 {% endif -%}
 {% endif -%}
 {% if _tt == "dance" -%}
-Actions to manage the ongoing dance (trigger whenever you OR your partner switches dances{% if _canEscalate %}, escalates into sex,{% endif %} or stops dancing)
+Actions to manage the ongoing dance (trigger whenever you OR your partner switches dances{% if _canVampBite %}, switches to a vampire bite,{% endif %}{% if _canEscalate %} escalates into sex,{% endif %} or stops dancing)
 {%- else if _tt == "care" -%}
-Actions to manage the ongoing affectionate moment ({% if _canEscalate %}escalate into sex or {% endif %}end the embrace/kiss)
+Actions to manage the ongoing affectionate moment ({% if _canVampBite %}switch to a vampire bite, {% endif %}{% if _canEscalate %}escalate into sex, or {% endif %}end the scene)
 {%- else -%}
 Actions to manage ongoing sex (trigger whenever you OR your partner initiates, requests, or narrates a physical change that differs from the current animation and you go along with it — the in-game animation will not change otherwise)
 {%- endif -%}{% if length(_items) > 0 %} — {% for item in _items %}{% if loop.index > 0 %}; {% endif %}{{ item }}{% endfor %}{% endif %}

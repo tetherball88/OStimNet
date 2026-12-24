@@ -356,6 +356,8 @@ inline bool (*ONavHasDanceScenes)() = nullptr;
 inline bool (*ONavSceneMatchesDanceFilter)(const char* sceneId, const char* requiredTagsCsv, const char* excludedTagsCsv) = nullptr;
 inline bool (*ONavHasMatchingDanceScenes)(const char* requiredTagsCsv, const char* excludedTagsCsv) = nullptr;
 inline const char* (*ONavGetMatchingDanceTypes)(const char* requiredTagsCsv, const char* excludedTagsCsv, uint32_t actorCount, const char* excludeSceneId) = nullptr;
+inline bool (*ONavHasVampireBiteScenes)(bool allowSexual, bool allowNonSexual) = nullptr;
+inline bool (*ONavHasCompatibleVampireBiteScene)(const uint32_t* actorFormIDs, uint32_t actorCount, bool sortActorsForOStim, const char* furnitureType, bool inferThreadFurniture, bool allowSexual, bool allowNonSexual, bool allowSpawnedFurniture, const char* excludeSceneId) = nullptr;
 #endif
 
 /**
@@ -476,6 +478,12 @@ inline bool ONavFindFunctions() {
 
     ONavGetMatchingDanceTypes = reinterpret_cast<const char*(*)(const char*, const char*, uint32_t, const char*)>(
         GetProcAddress(hDLL, "ONavGetMatchingDanceTypes"));
+
+    ONavHasVampireBiteScenes = reinterpret_cast<bool(*)(bool, bool)>(
+        GetProcAddress(hDLL, "ONavHasVampireBiteScenes"));
+
+    ONavHasCompatibleVampireBiteScene = reinterpret_cast<bool(*)(const uint32_t*, uint32_t, bool, const char*, bool, bool, bool, bool, const char*)>(
+        GetProcAddress(hDLL, "ONavHasCompatibleVampireBiteScene"));
 
     return ONavBuildSceneDescription != nullptr;
 }

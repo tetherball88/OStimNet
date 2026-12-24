@@ -22,6 +22,8 @@ struct RagSearchRequestParams {
     std::string             activity;       // used by "care" mode (e.g. "kissing", "hugging")
     std::string             intent;
     std::string             danceType;      // optional dance style filter (e.g. "waltz", "foxtrot")
+    uint32_t                biterFormID   = 0;  // optional vampire biter FormID for vampire_bite_* modes
+    uint32_t                targetFormID  = 0;  // optional bitten target FormID for vampire_bite_* modes
     std::vector<RE::Actor*> mainActors;
     RE::Actor*              initiator = nullptr;
     std::string             reasoning;
@@ -146,7 +148,9 @@ private:
         bool inferThreadFurniture = false,
         const std::string& currentSceneIdOverride = "",
         bool slowStart = false,
-        const std::string& danceType = "");
+        const std::string& danceType = "",
+        int biterSlot = -1,
+        int targetSlot = -1);
 
     RagTopKResult ExecuteNavigatorRagTopKOnGameThread(
         const std::vector<uint32_t>& slotFormIDs,
@@ -167,7 +171,9 @@ private:
         bool inferThreadFurniture = false,
         const std::string& currentSceneIdOverride = "",
         bool slowStart = false,
-        const std::string& danceType = "");
+        const std::string& danceType = "",
+        int biterSlot = -1,
+        int targetSlot = -1);
 
     void ResolveTopKAndRerankOnGameThread(
         UI::SessionEpoch expectedEpoch,
@@ -191,7 +197,9 @@ private:
         bool inferThreadFurniture = false,
         const std::string& currentSceneIdOverride = "",
         bool slowStart = false,
-        const std::string& danceType = "");
+        const std::string& danceType = "",
+        int biterSlot = -1,
+        int targetSlot = -1);
 
     mutable std::mutex                             m_mutex;
     std::unordered_map<int, PostUndressPrefetch>   m_postUndressPrefetches;

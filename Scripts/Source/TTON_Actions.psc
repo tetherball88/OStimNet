@@ -260,6 +260,224 @@ Function ChangeDanceActionExecute(Actor akActor, Actor initiator, string reasoni
 EndFunction
 
 ;==========================================================================
+; Start Vampire Bite Action
+; Initiates a new non-sexual vampire bite / blood-feeding OStim scene (2 actors).
+;==========================================================================
+
+Function StartVampireBiteExecute(Actor akActor, Actor biter, Actor target, string intent, Actor initiator, string reasoning)
+    TTON_Debug.debug("StartVampireBiteExecute called with actor: " + TTON_Utils.GetActorName(akActor) + ", biter: " + TTON_Utils.GetActorName(biter) + ", target: " + TTON_Utils.GetActorName(target) + ", intent: " + intent + ", initiator: " + TTON_Utils.GetActorName(initiator) + ", reasoning: " + reasoning)
+    if(TTON_Utils.IsSexLabInCharge())
+        TTON_Debug.warn("OStimNet is disabled while SkyrimNet_SexLab has control of player scenes.")
+        return
+    endif
+
+    if(biter && target && biter != akActor && target != akActor)
+        TTON_Debug.warn(TTON_Utils.GetActorName(akActor) + " tried to start a vampire bite between two other actors (" + TTON_Utils.GetActorName(biter) + " and " + TTON_Utils.GetActorName(target) + "); speaker must be either biter or target.")
+        return
+    endif
+
+    Actor partner = none
+    if(target && target != akActor)
+        partner = target
+    elseif(biter && biter != akActor)
+        partner = biter
+    endif
+
+    if(!partner || partner == akActor)
+        TTON_Debug.warn(TTON_Utils.GetActorName(akActor) + " wanted to start vampire bite scene but failed to resolve partner from biter/target.")
+        return
+    endif
+
+    if(TTON_Utils.IsActorBusyWithScenes(akActor) || TTON_Utils.IsActorBusyWithScenes(partner))
+        TTON_Debug.warn("Can't start vampire bite scene: one or more participants is already busy in an OStim/SexLab thread.")
+        return
+    endif
+
+    Actor[] pairActors = OActorUtil.ToArray(akActor, partner)
+    if(!OStimNet.CanActorsVampireBite(pairActors, -1))
+        TTON_Debug.warn("StartVampireBiteExecute: no compatible non-sexual vampire bite scene available for " + TTON_Utils.GetActorName(akActor) + " and " + TTON_Utils.GetActorName(partner) + ".")
+        return
+    endif
+
+    bool allowAgg = SkyrimNetApi.GetConfigBool("Plugin_OStimNet", "tton.settings.enableAggressiveIntent", false)
+    if(intent == "aggressive" && !allowAgg)
+        intent = "dom"
+    endif
+    if(intent != "platonic" && intent != "romantic" && intent != "lustful" && intent != "transactional" && intent != "dom" && intent != "aggressive")
+        intent = "lustful"
+    endif
+
+    Actor effectiveInitiator = initiator
+    if(!effectiveInitiator || (effectiveInitiator != akActor && effectiveInitiator != partner))
+        effectiveInitiator = akActor
+    endif
+
+    Actor preferredBiter = biter
+    if(!preferredBiter && target == akActor)
+        preferredBiter = partner
+    elseif(!preferredBiter && target == partner)
+        preferredBiter = akActor
+    endif
+
+    Actor effectiveBiter = OStimNet.ResolveVampireBiter(pairActors, preferredBiter, effectiveInitiator)
+    if(!effectiveBiter)
+        TTON_Debug.warn("StartVampireBiteExecute: failed to resolve a qualifying vampire biter.")
+        return
+    endif
+
+    Actor effectiveTarget = partner
+    if(effectiveBiter == partner)
+        effectiveTarget = akActor
+    endif
+
+    int cooldownResult = OStimNet.CheckAndSetActionCooldown("StartVampireBite", OActorUtil.ToArray(akActor))
+    if(cooldownResult == 1)
+        TTON_Debug.warn("Action StartVampireBite is on cooldown for " + TTON_Utils.GetActorName(akActor) + ".")
+        return
+    endif
+
+    Actor main
+    Actor secondary
+    if(effectiveInitiator == akActor)
+        main = akActor
+        secondary = partner
+    else
+        main = partner
+        secondary = akActor
+    endif
+    Actor player = TTON_JData.GetPlayer()
+    Actor[] actors = OActorUtil.ToArray(main, secondary)
+
+    TTON_Utils.SetActorsPending(actors, true)
+
+    string json = "{ \"activity\": \"vampirebiting\", \"intent\": \"" + SanitizeJsonString(intent) + "\", \"isSexual\": false, \"threadType\": \"care\", \"leadActorId\": " + effectiveBiter.GetFormID() + ", \"targetActorId\": " + effectiveTarget.GetFormID() + " }"
+    int result = OStimNet.ShowConfirmationModal("StartVampireBite", OActorUtil.ToArray(main), OActorUtil.ToArray(secondary), json)
+    bool earlyReturn = result == -1 || result == 1 || result == 2
+    if(earlyReturn)
+        TTON_Debug.warn("StartVampireBite declined or failed modal (code=" + result + ").")
+        TTON_Utils.SetActorsPending(actors, false)
+        return
+    endif
+
+    if(secondary == player && intent != "transactional" && ((intent != "dom" && intent != "aggressive") || effectiveBiter == main))
+        TTON_OStimIntegration.StartOStimVampireBite(OActorUtil.ToArray(main), OActorUtil.ToArray(secondary), effectiveBiter, intent, effectiveInitiator, reasoning)
+    else
+        Debug.Notification("Finalizing vampire bite scene details before starting...")
+        string evalId = "eval_" + Utility.RandomInt(0, 999999)
+        int startGen = OStimNet.GetLocationGeneration()
+        StorageUtil.SetIntValue(none, "TTON_EvalGen_" + evalId, startGen)
+        StorageUtil.SetFormValue(none, "TTON_EvalBiter_" + evalId, effectiveBiter)
+        OStimNet.EvaluateNonSexualScene(actors, "vampirebiting", intent, effectiveInitiator, evalId, reasoning)
+    endif
+EndFunction
+
+;==========================================================================
+; Change To Vampire Bite Action
+; Explicitly transitions an active thread (sexual, care, or dance) to a
+; compatible vampire bite scene matching the thread's sexual/non-sexual filter.
+;==========================================================================
+
+Function ChangeToVampireBiteExecute(Actor akActor, Actor biter, Actor target, Actor initiator, string reasoning)
+    int ThreadID = OActor.GetSceneID(akActor)
+    if(ThreadID == -1 || !OThread.IsRunning(ThreadID))
+        TTON_Debug.warn("ChangeToVampireBite action: actor is not in an active OStim thread.")
+        return
+    endif
+
+    string threadType = OStimNet.GetThreadType(ThreadID)
+    if(threadType != "sexual" && threadType != "care" && threadType != "dance")
+        TTON_Debug.warn("ChangeToVampireBite action: unsupported thread type '" + threadType + "' on thread " + ThreadID + ".")
+        return
+    endif
+
+    if(OStimNet.IsThreadUndressing(ThreadID) || StorageUtil.IntListHas(none, "TTONUndressing_ActiveThreads", ThreadID))
+        TTON_Debug.warn("ChangeToVampireBite action: cannot change scene during undressing.")
+        return
+    endif
+
+    if(!initiator || OActor.GetSceneID(initiator) != ThreadID)
+        initiator = akActor
+    endif
+
+    Actor[] allActors = OThread.GetActors(ThreadID)
+    if(!OStimNet.CanActorsVampireBite(allActors, ThreadID))
+        TTON_Debug.warn("ChangeToVampireBite action: no compatible vampire bite scene available for thread " + ThreadID + ".")
+        return
+    endif
+
+    Actor effectiveBiter = OStimNet.ResolveVampireBiter(allActors, biter, initiator)
+    if(!effectiveBiter)
+        TTON_Debug.warn("ChangeToVampireBite action: failed to resolve a qualifying vampire biter on thread " + ThreadID + ".")
+        return
+    endif
+
+    Actor effectiveTarget = none
+    if(target && target != effectiveBiter && OActor.GetSceneID(target) == ThreadID)
+        effectiveTarget = target
+    elseif(akActor != effectiveBiter)
+        effectiveTarget = akActor
+    else
+        int tIdx = 0
+        while(tIdx < allActors.Length && !effectiveTarget)
+            if(allActors[tIdx] && allActors[tIdx] != effectiveBiter)
+                effectiveTarget = allActors[tIdx]
+            endif
+            tIdx += 1
+        endwhile
+    endif
+
+    int cooldownResult = OStimNet.CheckAndSetActionCooldown("ChangeToVampireBite", OActorUtil.ToArray(akActor))
+    if(cooldownResult == 1)
+        TTON_Debug.warn("Action ChangeToVampireBite is on cooldown for " + TTON_Utils.GetActorName(akActor) + ".")
+        return
+    endif
+
+    string proposedSceneId = TTON_OStimIntegration.SearchOStimVampireBiteChange(akActor, effectiveBiter, effectiveTarget, initiator, reasoning)
+    if(proposedSceneId == "" || !OThread.IsRunning(ThreadID) || OActor.GetSceneID(akActor) != ThreadID || OStimNet.GetThreadType(ThreadID) != threadType)
+        TTON_Debug.warn("ChangeToVampireBite action: no proposed vampire bite scene found or thread ended/changed before confirmation.")
+        return
+    endif
+    if(proposedSceneId == OThread.GetScene(ThreadID))
+        TTON_Debug.debug("ChangeToVampireBite action: proposed vampire bite matches current active scene; skipping.")
+        return
+    endif
+    if(OStimNet.IsThreadUndressing(ThreadID) || StorageUtil.IntListHas(none, "TTONUndressing_ActiveThreads", ThreadID))
+        TTON_Debug.warn("ChangeToVampireBite action: thread entered undressing before confirmation.")
+        return
+    endif
+
+    string isSexJson = "false"
+    if(threadType == "sexual")
+        isSexJson = "true"
+    endif
+
+    int targetFid = 0
+    if(effectiveTarget)
+        targetFid = effectiveTarget.GetFormID()
+    endif
+
+    Actor[] secondaryActors = PapyrusUtil.RemoveActor(allActors, akActor)
+    string json = "{ \"isSexual\": " + isSexJson + ", \"threadType\": \"" + SanitizeJsonString(threadType) + "\", \"activity\": \"vampirebiting\", \"sceneId\": \"" + SanitizeJsonString(proposedSceneId) + "\", \"leadActorId\": " + effectiveBiter.GetFormID() + ", \"targetActorId\": " + targetFid + " }"
+    int result = OStimNet.ShowConfirmationModal("ChangeToVampireBite", OActorUtil.ToArray(akActor), secondaryActors, json)
+    if(result == -1 || result == 1 || result == 2)
+        TTON_Debug.warn("ChangeToVampireBite declined or failed modal (code=" + result + ").")
+        return
+    endif
+
+    if(!OThread.IsRunning(ThreadID) || OActor.GetSceneID(akActor) != ThreadID || OStimNet.GetThreadType(ThreadID) != threadType || OStimNet.IsThreadUndressing(ThreadID) || StorageUtil.IntListHas(none, "TTONUndressing_ActiveThreads", ThreadID))
+        return
+    endif
+
+    ; If transitioning a Dance thread into a non-sexual vampire bite, promote threadType to "care"
+    ; before warping so DanceRestrictNavigation does not bounce the animation back to the last dance.
+    if(threadType == "dance")
+        OStimNet.SetThreadType(ThreadID, "care")
+    endif
+
+    OThread.WarpTo(ThreadID, proposedSceneId, 5)
+EndFunction
+
+;==========================================================================
 ; Escalate To Sex Action
 ; Escalates an ongoing Care or Dance thread into a Sexual encounter.
 ;==========================================================================
@@ -284,7 +502,8 @@ Function EscalateToSexExecute(Actor akActor, string intent, string reasoning)
     endif
 
     string currentIntent = OStimNet.GetThreadIntent(ThreadID)
-    if(currentIntent != "romantic" && currentIntent != "lustful" && currentIntent != "transactional")
+    bool allowAgg = SkyrimNetApi.GetConfigBool("Plugin_OStimNet", "tton.settings.enableAggressiveIntent", false)
+    if(currentIntent != "romantic" && currentIntent != "lustful" && currentIntent != "transactional" && currentIntent != "dom" && !(allowAgg && currentIntent == "aggressive"))
         TTON_Debug.warn("EscalateToSex: thread " + ThreadID + " intent '" + currentIntent + "' is not eligible for escalation.")
         return
     endif

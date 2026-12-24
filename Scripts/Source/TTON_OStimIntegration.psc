@@ -52,8 +52,8 @@ bool Function IsMaleRoleFemalePair(Actor[] sortedActors) global
     return customGenitalSex && IsOStimGlobalEnabled(0xE48, true)
 EndFunction
 
-string Function BuildRagParamsJson(string mode, string furn, bool forceFurn, string activity, string intent, bool alreadySorted, bool isStart, bool isGroupJoin, int threadID, string danceType = "") global
-    return "{\"mode\":\"" + SanitizeRagJsonField(mode) + "\",\"furniture\":\"" + SanitizeRagJsonField(furn) + "\",\"forceFurn\":" + BoolToJson(forceFurn) + ",\"activity\":\"" + SanitizeRagJsonField(activity) + "\",\"intent\":\"" + SanitizeRagJsonField(intent) + "\",\"danceType\":\"" + SanitizeRagJsonField(danceType) + "\",\"alreadySorted\":" + BoolToJson(alreadySorted) + ",\"isStart\":" + BoolToJson(isStart) + ",\"isGroupJoin\":" + BoolToJson(isGroupJoin) + ",\"threadID\":" + threadID + "}"
+string Function BuildRagParamsJson(string mode, string furn, bool forceFurn, string activity, string intent, bool alreadySorted, bool isStart, bool isGroupJoin, int threadID, string danceType = "", int biterFormId = 0, int targetFormId = 0) global
+    return "{\"mode\":\"" + SanitizeRagJsonField(mode) + "\",\"furniture\":\"" + SanitizeRagJsonField(furn) + "\",\"forceFurn\":" + BoolToJson(forceFurn) + ",\"activity\":\"" + SanitizeRagJsonField(activity) + "\",\"intent\":\"" + SanitizeRagJsonField(intent) + "\",\"danceType\":\"" + SanitizeRagJsonField(danceType) + "\",\"biterFormId\":" + biterFormId + ",\"targetFormId\":" + targetFormId + ",\"alreadySorted\":" + BoolToJson(alreadySorted) + ",\"isStart\":" + BoolToJson(isStart) + ",\"isGroupJoin\":" + BoolToJson(isGroupJoin) + ",\"threadID\":" + threadID + "}"
 EndFunction
 
 ; Starts a new OStim sexual scene using RAG scene search
@@ -399,6 +399,116 @@ int Function StartOStimDancing(Actor[] mainActors, Actor[] secondaryActors = non
     return newThreadID
 EndFunction
 
+; Starts a new non-sexual OStim vampire bite / feeding thread (2 actors) using RAG scene search in "vampire_bite_nonsexual" mode.
+; @returns Thread ID of the new scene, or -1 if failed
+int Function StartOStimVampireBite(Actor[] mainActors, Actor[] secondaryActors = none, Actor biter = none, string intent = "lustful", Actor initiator = none, string reasoning = "") global
+    Actor[] rawActors = PapyrusUtil.MergeActorArray(mainActors, secondaryActors, true)
+    if(!rawActors || rawActors.Length != 2 || !rawActors[0] || !rawActors[1])
+        TTON_Debug.warn("StartOStimVampireBite: vampire bite start requires 2 valid actors.")
+        if(rawActors && rawActors.Length > 0)
+            TTON_Utils.SetActorsPending(rawActors, false)
+        endif
+        return -1
+    endif
+
+    if(rawActors[0].GetParentCell() != rawActors[1].GetParentCell())
+        TTON_Debug.warn("StartOStimVampireBite: actors are not in the same location. Aborting.")
+        TTON_Utils.SetActorsPending(rawActors, false)
+        return -1
+    endif
+
+    if(TTON_Utils.IsActorBusyWithScenes(rawActors[0], false) || TTON_Utils.IsActorBusyWithScenes(rawActors[1], false))
+        TTON_Debug.warn("StartOStimVampireBite: one or more actors are already busy in another thread.")
+        TTON_Utils.SetActorsPending(rawActors, false)
+        return -1
+    endif
+
+    if(!OStimNet.CanActorsVampireBite(rawActors, -1))
+        TTON_Debug.warn("StartOStimVampireBite: no compatible non-sexual vampire bite animations installed for " + rawActors)
+        Debug.Notification("OStimNet: No compatible vampire bite animations found for these participants.")
+        TTON_Utils.SetActorsPending(rawActors, false)
+        return -1
+    endif
+
+    if(intent == "")
+        intent = "lustful"
+    endif
+
+    Actor leadActor = initiator
+    if(!leadActor && mainActors && mainActors.Length > 0 && mainActors[0])
+        leadActor = mainActors[0]
+    endif
+    if(!leadActor)
+        leadActor = rawActors[0]
+    endif
+
+    Actor effectiveBiter = OStimNet.ResolveVampireBiter(rawActors, biter, leadActor)
+    if(!effectiveBiter)
+        TTON_Debug.warn("StartOStimVampireBite: neither participant qualifies as a vampire biter.")
+        TTON_Utils.SetActorsPending(rawActors, false)
+        return -1
+    endif
+
+    Actor otherActor = rawActors[0]
+    if(otherActor == effectiveBiter)
+        otherActor = rawActors[1]
+    endif
+
+    ; Place effectiveBiter first before OActorUtil.Sort so same-penis pairs default to [biter, target].
+    Actor[] actors = OActorUtil.Sort(OActorUtil.ToArray(effectiveBiter, otherActor), OActorUtil.EmptyArray())
+
+    Actor[] effectiveMain = mainActors
+    Actor[] effectiveSecondary = secondaryActors
+    if(!effectiveMain || effectiveMain.Length == 0)
+        effectiveMain = OActorUtil.ToArray(leadActor)
+        effectiveSecondary = PapyrusUtil.RemoveActor(actors, leadActor)
+    elseif(!effectiveSecondary || effectiveSecondary.Length == 0)
+        effectiveSecondary = PapyrusUtil.GetDiffActor(actors, effectiveMain, false, false)
+    endif
+
+    int biterFid = effectiveBiter.GetFormID()
+    int targetFid = otherActor.GetFormID()
+    TTON_Debug.info("StartOStimVampireBite: Starting vampire bite scene with actors: " + actors + ", biter: " + effectiveBiter + ", target: " + otherActor + ", intent: " + intent)
+    int ragStartGen = OStimNet.GetLocationGeneration()
+    string biteParams = BuildRagParamsJson("vampire_bite_nonsexual", "", false, "vampirebiting", intent, true, true, false, -1, "", biterFid, targetFid)
+    string newScene = OStimNet.SearchSceneRAG(actors, effectiveMain, leadActor, biteParams, reasoning)
+    if(newScene == "" && ragStartGen == OStimNet.GetLocationGeneration())
+        Actor[] reversedActors = OActorUtil.Sort(OActorUtil.ToArray(otherActor, effectiveBiter), OActorUtil.EmptyArray())
+        if(reversedActors.Length == 2 && reversedActors[0] != actors[0])
+            newScene = OStimNet.SearchSceneRAG(reversedActors, effectiveMain, leadActor, biteParams, reasoning)
+            if(newScene != "")
+                actors = reversedActors
+            endif
+        endif
+    endif
+
+    if(ragStartGen != OStimNet.GetLocationGeneration())
+        TTON_Debug.info("StartOStimVampireBite: Player moved to another location during scene search. Canceling.")
+        TTON_Utils.SetActorsPending(rawActors, false)
+        return -1
+    endif
+    if(newScene == "")
+        TTON_Debug.err("StartOStimVampireBite: No compatible vampire bite animation found for actors: " + actors + " (intent=" + intent + "). Aborting.")
+        Debug.Notification("OStimNet: No compatible vampire bite animations found for these participants.")
+        TTON_Utils.SetActorsPending(rawActors, false)
+        return -1
+    endif
+
+    int builderID = OThreadBuilder.create(actors)
+    OThreadBuilder.NoFurniture(builderID)
+    OThreadBuilder.SetDuration(builderID, SkyrimNetApi.GetConfigInt("Plugin_OStimNet", "tton.settings.nonSexualDuration", 20) as float)
+    OThreadBuilder.NoAutoMode(builderID)
+    OThreadBuilder.NoPlayerControl(builderID)
+
+    OThreadBuilder.SetStartingAnimation(builderID, newScene)
+    int claimToken = OStimNet.ClaimThreadWithType(intent, "care", effectiveMain, effectiveSecondary)
+    int newThreadID = OThreadBuilder.Start(builderID)
+    OStimNet.ConfirmThread(claimToken, newThreadID)
+    TTON_Utils.SetActorsPending(rawActors, false)
+
+    return newThreadID
+EndFunction
+
 ; Escalates an active Care or Dance thread into a Sexual encounter.
 ; - Dance threads with unchanged actors and no furniture move escalate seamlessly in-place.
 ; - Care threads (which have fixed OStim stopTimer / NoPlayerControl) or furniture moves
@@ -640,6 +750,43 @@ string Function SearchOStimSceneChange(Actor akActor, string intent, Actor reque
         ragActivity = "dancing"
     endif
     string changeParams = BuildRagParamsJson(ragMode, furn, forceFurn, ragActivity, intent, true, false, false, ThreadID, danceType)
+    return OStimNet.SearchSceneRAG(actors, mainActors, effectiveRequestor, changeParams, reasoning)
+EndFunction
+
+; Searches for a compatible vampire bite scene for an ongoing OStim thread (sexual or non-sexual) via RAG without warping.
+string Function SearchOStimVampireBiteChange(Actor akActor, Actor biter = none, Actor target = none, Actor requestor = none, string reasoning = "") global
+    int ThreadID = OActor.GetSceneID(akActor)
+    if(ThreadID == -1 || !OThread.IsRunning(ThreadID))
+        return ""
+    endif
+    string furn = OThread.GetFurnitureType(ThreadID)
+    if(furn == "none" || furn == "floor")
+        furn = ""
+    endif
+
+    Actor[] actors = OThread.GetActors(ThreadID)
+    string intent = OStimNet.GetThreadIntent(ThreadID)
+    Actor[] mainActors = OStimNet.GetMainActors(ThreadID)
+    Actor effectiveRequestor = requestor
+    if(!effectiveRequestor)
+        effectiveRequestor = akActor
+    endif
+    Actor effectiveBiter = OStimNet.ResolveVampireBiter(actors, biter, effectiveRequestor)
+    int biterFid = 0
+    if(effectiveBiter)
+        biterFid = effectiveBiter.GetFormID()
+    endif
+    int targetFid = 0
+    if(target && target != effectiveBiter && OActor.GetSceneID(target) == ThreadID)
+        targetFid = target.GetFormID()
+    endif
+
+    string threadType = OStimNet.GetThreadType(ThreadID)
+    string ragMode = "vampire_bite_nonsexual"
+    if(threadType == "sexual")
+        ragMode = "vampire_bite_sexual"
+    endif
+    string changeParams = BuildRagParamsJson(ragMode, furn, true, "vampirebiting", intent, true, false, false, ThreadID, "", biterFid, targetFid)
     return OStimNet.SearchSceneRAG(actors, mainActors, effectiveRequestor, changeParams, reasoning)
 EndFunction
 

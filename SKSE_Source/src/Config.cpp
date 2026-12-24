@@ -418,6 +418,16 @@ bool Config::ConfirmChangeDance() const {
     return val == "true" || val == "1";
 }
 
+bool Config::ConfirmStartVampireBite() const {
+    std::string val = GetValue("tton.confirmations.startVampireBite", "true");
+    return val == "true" || val == "1";
+}
+
+bool Config::ConfirmChangeVampireBite() const {
+    std::string val = GetValue("tton.confirmations.changeVampireBite", "true");
+    return val == "true" || val == "1";
+}
+
 bool Config::ConfirmEscalateToSex() const {
     std::string val = GetValue("tton.confirmations.escalateToSex", "true");
     return val == "true" || val == "1";

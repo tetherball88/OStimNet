@@ -40,8 +40,19 @@ bool Function IsThreadPending(int ThreadID) global native
 ; Returns the thread type stored for the thread ("sexual", "care", "dance"), or "" if unset.
 string Function GetThreadType(int ThreadID) global native
 
+; Updates the thread type stored for an active thread ("sexual", "care", or "dance").
+Function SetThreadType(int ThreadID, string threadType) global native
+
 ; Returns true if at least one dance scene is installed/loaded in OStimNavigator.
 bool Function HasDanceScenes() global native
+
+; Returns true if the given actors have at least one compatible vampire bite scene
+; (pre-start non-sexual floor check when aiThreadID < 0; active-thread furniture and sexual/non-sexual filter when aiThreadID >= 0).
+bool Function CanActorsVampireBite(Actor[] akActors, int aiThreadID = -1) global native
+
+; Resolves which actor among akActors can perform a vampire bite (evaluating OStim's OStimVampireCondition perk),
+; preferring akPreferredBiter, then akFallback, then any vampire in akActors. Returns None if none qualify.
+Actor Function ResolveVampireBiter(Actor[] akActors, Actor akPreferredBiter = None, Actor akFallback = None) global native
 
 ; Sets the pullout decision ("request_pullout", "allow_finish_inside", "doesnt_care") for the actor's thread
 Function SetPulloutDecision(Actor akActor, string decision) global native

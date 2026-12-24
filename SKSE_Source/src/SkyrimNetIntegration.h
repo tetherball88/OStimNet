@@ -225,4 +225,11 @@ namespace OStimNet::SkyrimNetIntegration {
      */
     void SummarizeEncounterAndFireStop(EncounterStopSnapshot snapshot);
 
+    /**
+     * Checks whether the given actors have at least one compatible vampire bite OStim scene.
+     * When `threadID < 0`, checks pre-start non-sexual floor vampire bite compatibility.
+     * When `threadID >= 0`, checks the live thread's furniture and sexual vs non-sexual thread filter.
+     */
+    bool CanActorsVampireBite(const std::vector<RE::Actor*>& actors, int threadID = -1);
+
 }  // namespace OStimNet::SkyrimNetIntegration

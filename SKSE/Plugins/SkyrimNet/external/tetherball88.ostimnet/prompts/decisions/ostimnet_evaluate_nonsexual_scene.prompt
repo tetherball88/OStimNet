@@ -1,60 +1,81 @@
-{# Decision template: 2-step evaluation for a non-sexual interaction (StartCareScene or StartDance).
-   Step 1 identifies the interaction intent (romantic, platonic, lustful, or transactional).
-   Step 2 evaluates consent/willingness for all non-player parties (and recipient/provider roles for transactional) based on that intent. #}
+{# Decision template: 2-step evaluation for a non-sexual interaction (StartCareScene, StartDance, or StartVampireBite).
+   Step 1 identifies the interaction intent (romantic, platonic, lustful, transactional; plus dom and optional aggressive for vampire bites).
+   Step 2 evaluates consent/willingness for all non-player parties (and role assignment when applicable) based on that intent. #}
 {% set _isDance = default(isDance, false) or activity == "dancing" %}
+{% set _isVampireBite = default(isVampireBite, false) or activity == "vampirebiting" %}
+{% set _allowAgg = default(enableAggressiveIntent, false) %}
 
 [ state scene_context ]
     {% if step == 1 %}
-        A roleplaying AI has proposed {% if _isDance %}a dance{% else %}a non-sexual interaction{% if activity != "" %} ({{ activity }}){% endif %}{% endif %} involving {{ actorNames }}.
+        A roleplaying AI has proposed {% if _isDance %}a dance{% elif _isVampireBite %}a non-sexual vampire bite / blood-feeding embrace{% else %}a non-sexual interaction{% if activity != "" %} ({{ activity }}){% endif %}{% endif %} involving {{ actorNames }}.
         {% if reason != "" %}Why the roleplaying AI decided to initiate this interaction with these participants: {{ reason }}{% endif %}
         {% if intent != "" %}Suggested Intent: `{{ intent }}`{% endif %}
-        Evaluate which {% if _isDance %}dance{% else %}non-sexual interaction{% endif %} intent (`romantic`, `platonic`, `lustful`, or `transactional`) best fits this moment.
+        Evaluate which {% if _isDance %}dance{% elif _isVampireBite %}vampire bite{% else %}non-sexual interaction{% endif %} intent (`romantic`, `platonic`, `lustful`, `transactional`{% if _isVampireBite %}, `dom`{% if _allowAgg %}, or `aggressive`{% endif %}{% endif %}) best fits this moment.
         {% if activity == "kissing" %}Note: `kissing` requires `romantic`, `lustful`, or `transactional` intent (not `platonic`).{% endif %}
     {% else %}
-        A roleplaying AI has proposed {% if _isDance %}a `{{ intent }}` dance{% else %}a non-sexual `{{ intent }}` interaction{% if activity != "" %} ({{ activity }}){% endif %}{% endif %} involving {{ actorNames }}.
+        A roleplaying AI has proposed {% if _isDance %}a `{{ intent }}` dance{% elif _isVampireBite %}a non-sexual `{{ intent }}` vampire bite / blood-feeding scene{% else %}a non-sexual `{{ intent }}` interaction{% if activity != "" %} ({{ activity }}){% endif %}{% endif %} involving {{ actorNames }}.
         {% if reason != "" %}Why the roleplaying AI decided to initiate this interaction with these participants: {{ reason }}{% endif %}
         {% if intent == "romantic" %}
             {% if _isDance -%}
             The dance intent is `romantic` — a tender, affectionate partner dance with emotional warmth and closeness.
+            {% elif _isVampireBite -%}
+            The vampire bite intent is `romantic` — an intimate, devoted, emotionally tender blood-sharing embrace between lovers or courting partners.
             {% else -%}
             The interaction intent is `romantic` — a non-sexual but emotionally intimate approach: flirting, confessing feelings, courting, kissing, cuddling, or expressing affection.
             {% endif -%}
             Each participant is willing if ALL hold:
             - No hostility, disgust, or strong discomfort toward the other participant
-            - At least one positive signal: attraction, fondness, curiosity, or openness to romantic affection with the other participant
-            - No dealbreakers: exclusive commitment to someone absent, or strong aversion to romantic attention from this person specifically
+            - At least one positive signal: attraction, fondness, curiosity, or openness to romantic intimacy with the other participant
+            - No dealbreakers: exclusive commitment to someone absent, or strong aversion to romantic/intimate contact from this person specifically
             - "No reason to refuse" is not sufficient — some positive signal toward the other participant must be present
         {% elif intent == "lustful" %}
             {% if _isDance -%}
             The dance intent is `lustful` — a sensual, seductive, or provocative dance charged with physical attraction (still dancing, not sex).
+            {% elif _isVampireBite -%}
+            The vampire bite intent is `lustful` — a seductive, intoxicating, physically charged vampire neck bite driven by sensual desire and thrill (still non-sexual feeding, not intercourse).
             {% else -%}
             The interaction intent is `lustful` — a physically charged, sensual non-sexual closeness (such as a heated kiss or sensual embrace) driven by physical attraction without emotional strings.
             {% endif -%}
             Each participant is willing if ALL hold:
-            - No hostility or disgust toward the other participant; mild dislike is acceptable if clearly overridden by physical attraction
-            - At least one positive motivation: physical attraction or desire toward the other participant, flirtatious or hedonistic personality, or explicit willingness in recent dialogue
-            - No dealbreakers: exclusive emotional commitment to someone absent that the actor would not violate, or strong aversion to sensual contact from this person
+            - No hostility or disgust toward the other participant; mild dislike is acceptable if clearly overridden by physical attraction or thrill
+            - At least one positive motivation: physical attraction or desire toward the other participant, thrill-seeking/hedonistic openness, or explicit willingness in recent dialogue
+            - No dealbreakers: exclusive emotional commitment to someone absent that the actor would not violate, or strong revulsion toward vampirism / sensual contact from this person
         {% elif intent == "transactional" %}
             {% if _isDance -%}
             The dance intent is `transactional` — a hired dance performance given or received in exchange for coin, tips, favors, or service, without expectation of emotional connection.
             Roles: `main` = patron(s) requesting/paying for the dance; `secondary` = dancer(s) performing in return for benefit.
+            {% elif _isVampireBite -%}
+            The vampire bite intent is `transactional` — blood feeding offered or permitted in exchange for coin, favors, protection, power, or a bargain.
+            Roles: `main` = party receiving the service/blood on agreed terms; `secondary` = party providing their blood/service in return for the benefit.
             {% else -%}
             The interaction intent is `transactional` — non-sexual physical affection (such as a kiss, hug, or cuddle) given or received in exchange for coin, favors, leverage, or service, without expectation of emotional connection.
             Roles: `main` = service recipient(s) receiving the affection and providing the benefit; `secondary` = service provider(s) delivering the affection in return for benefit.
             {% endif -%}
             Each participant is willing if their role-specific motivation is present:
-            - Potential service provider (`secondary`): explicit or implicit material motivation such as coin, favor, leverage, or desperation; no strong moral aversion to the act; no active hostility that overrides the benefit
-            - Potential service recipient (`main`): desire or demand for the {% if _isDance %}performance{% else %}physical attention{% endif %} and the means or willingness to provide the agreed benefit
+            - Potential provider (`secondary`): explicit or implicit material/practical motivation such as coin, favor, protection, leverage, or desperation; no absolute moral/vampire revulsion that overrides the deal; no active hostility that overrides the benefit
+            - Potential recipient (`main`): hunger, desire, or demand for the {% if _isDance %}performance{% elif _isVampireBite %}blood feeding{% else %}physical attention{% endif %} and willingness to honor the bargain
+        {% elif _isVampireBite and intent == "dom" %}
+            The vampire bite intent is `dom` — a consensual dominance/submission blood-feeding dynamic (commanding vampire master/mistress or dominant partner and willingly yielding thrall/submissive partner).
+            Roles: `main` = dominant actor(s) commanding the feeding; `secondary` = submissive actor(s) yielding willingly.
+            Each participant is willing if ALL hold:
+            - No genuine terror, active combat hostility, or non-consensual refusal (non-consensual force belongs only to `aggressive`, never `dom`)
+            - Clear openness to the dominant/submissive power dynamic in character profile, bond/thrall loyalty, or recent dialogue
+        {% elif _isVampireBite and intent == "aggressive" %}
+            The vampire bite intent is `aggressive` — a non-consensual, predatory, or forceful vampire feeding where the aggressor overpowers, intimidates, or forces the victim to feed.
+            Roles: `main` = predatory aggressor forcing the bite; `secondary` = overpowered or coerced target/victim.
+            Note: In `aggressive` encounters, the target/victim does NOT need to willingly consent — answer `true` for participation if they are present and being fed upon in this encounter, while verifying that the aggressor would genuinely commit a forceful predatory bite in this moment.
         {% else %}
             {% if _isDance -%}
             The dance intent is `platonic` — a lively, friendly, celebratory, or tavern dance with no romantic or sensual undertones.
+            {% elif _isVampireBite -%}
+            The vampire bite intent is `platonic` — a pragmatic, survival, or trusted companion blood donation to sustain a vampire ally without romantic or erotic undertones.
             {% else -%}
             The interaction intent is `platonic` — a friendly, social, or cooperative approach: friendly hug, companionship, comfort, or a non-romantic gesture.
             {% endif -%}
             Each participant is willing if ALL hold:
-            - No active hostility or strong aversion toward the other participant
-            - At least one reason to engage: friendliness, shared interest, social openness, boredom, politeness, or prior positive relationship
-            - No dealbreakers: deep-seated hatred, ongoing conflict, or a recent event that would make any interaction unwelcome
+            - No active hostility or strong aversion/revulsion toward the other participant{% if _isVampireBite %} or letting a trusted vampire feed{% endif %}
+            - At least one reason to engage: {% if _isVampireBite %}trust, loyalty, survival necessity, or explicit offer in dialogue{% else %}friendliness, shared interest, social openness, boredom, politeness, or prior positive relationship{% endif %}
+            - No dealbreakers: deep-seated hatred{% if _isVampireBite %}, anti-vampire fanaticism,{% endif %} or ongoing conflict that would make the interaction unthinkable
         {% endif %}
         If a participant's most recent relevant `dialogue` or `npc_thoughts` clearly initiates, permits, or welcomes the interaction, treat willingness for that participant as fully satisfied.
     {% endif %}
@@ -74,13 +95,22 @@
 
 {% if step == 1 %}
     [ question intent choice ]
-        Identify the intent of the proposed {% if _isDance %}dance{% else %}non-sexual interaction{% if activity != "" %} ({{ activity }}){% endif %}{% endif %} involving {{ actorNames }} based on `participant_profiles` and `recent_events`.
+        Identify the intent of the proposed {% if _isDance %}dance{% elif _isVampireBite %}vampire bite / blood-feeding scene{% else %}non-sexual interaction{% if activity != "" %} ({{ activity }}){% endif %}{% endif %} involving {{ actorNames }} based on `participant_profiles` and `recent_events`.
         [ criteria ]
             {% if _isDance -%}
             romantic: Romantic — tender, graceful, affectionate partner dance with genuine emotional warmth
             platonic: Platonic — lively, friendly, celebratory, or tavern dance with no romantic or sensual undertones
             lustful: Lustful — sensual, seductive, or provocative dance charged with physical attraction
             transactional: Transactional — hired dance performance given or received in exchange for coin, tips, favors, or service
+            {% elif _isVampireBite -%}
+            romantic: Romantic — tender, devoted, emotionally intimate blood-sharing embrace
+            platonic: Platonic — pragmatic, survival, or trusted ally blood donation without romantic or erotic undertones
+            lustful: Lustful — seductive, intoxicating, physically charged vampire neck bite driven by sensual desire
+            transactional: Transactional — blood feeding given or taken in exchange for coin, favors, protection, or a bargain
+            dom: Dom — consensual dominant/submissive blood-feeding dynamic (commanding master/mistress and willingly yielding thrall/partner)
+            {% if _allowAgg -%}
+            aggressive: Aggressive — non-consensual, predatory, or forceful vampire feeding overpowering or coercing the target
+            {% endif -%}
             {% else -%}
             romantic: Romantic — emotionally affectionate, tender intimacy: kissing, cuddling, courting, or expressing genuine romantic warmth
             platonic: Platonic — friendly, social, or comforting gesture with no romantic or sensual undertones: friendly hug, comfort, or camaraderie
@@ -93,22 +123,22 @@
     {% for p in participantsList %}
         {% if not p.isPlayer %}
             [ question willing_{{ p.key }} noul ]
-                Does {{ p.name }} willingly consent to engage in this `{{ intent }}` interaction{% if activity != "" %} ({{ activity }}){% endif %} with {{ p.partnerName }} right now?
-                Evaluate using the `{{ intent }}` willingness rules in `scene_context`, `participant_profiles`, and `recent_events`.
+                Does {{ p.name }} participate in this `{{ intent }}` {% if _isVampireBite %}vampire bite{% else %}interaction{% if activity != "" %} ({{ activity }}){% endif %}{% endif %} with {{ p.partnerName }} right now?
+                Evaluate using the `{{ intent }}` rules in `scene_context`, `participant_profiles`, and `recent_events`.{% if _isVampireBite and intent == "aggressive" %} (For `aggressive` intent, the target/victim is forced into the scene and does not need to consent; answer `true` if {{ p.name }} is part of this encounter.){% endif %}
                 [ criteria ]
-                    true: {{ p.name }} is willing to engage in the `{{ intent }}` interaction with {{ p.partnerName }}
-                    false: {{ p.name }} is unwilling, uncomfortable, or would refuse the `{{ intent }}` interaction with {{ p.partnerName }}
+                    true: {{ p.name }} participates in the `{{ intent }}` {% if _isVampireBite %}vampire bite{% else %}interaction{% endif %} with {{ p.partnerName }}
+                    false: {{ p.name }} refuses, is unwilling, and prevents the `{{ intent }}` {% if _isVampireBite %}vampire bite{% else %}interaction{% endif %} with {{ p.partnerName }}
                 [ end criteria ]
             [ end question ]
         {% endif %}
     {% endfor %}
 
-    {% if intent == "transactional" and length(roleCombinations) > 1 %}
+    {% if (intent == "transactional" or (_isVampireBite and (intent == "dom" or intent == "aggressive"))) and length(roleCombinations) > 1 %}
         [ question roles choice ]
-            Assign {{ actorNames }} into `main` (service recipient) and `secondary` (service provider) roles for this `transactional` interaction based on `scene_context`, `participant_profiles`, and `recent_events`.
+            Assign {{ actorNames }} into `main` ({% if intent == "aggressive" %}aggressor{% elif intent == "dom" %}dominant{% else %}service recipient{% endif %}) and `secondary` ({% if intent == "aggressive" %}victim/target{% elif intent == "dom" %}submissive{% else %}service provider{% endif %}) roles for this `{{ intent }}` interaction based on `scene_context`, `participant_profiles`, and `recent_events`.
             [ criteria ]
                 {% for combo in roleCombinations -%}
-                    {{ combo.key }}: main (recipient): {{ combo.mainNames }}; secondary (provider): {{ combo.secondaryNames }}
+                    {{ combo.key }}: main: {{ combo.mainNames }}; secondary: {{ combo.secondaryNames }}
                 {% endfor -%}
             [ end criteria ]
         [ end question ]

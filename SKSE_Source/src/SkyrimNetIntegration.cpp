@@ -147,6 +147,104 @@ std::string JoinDanceTypesCsv(const std::vector<std::string>& types) {
     return out;
 }
 
+bool HasInstalledVampireBiteScenes(bool allowSexual, bool allowNonSexual) {
+    if (ONavHasVampireBiteScenes) {
+        return ONavHasVampireBiteScenes(allowSexual, allowNonSexual);
+    }
+    if (ONavGetAllActions) {
+        const char* allActions = ONavGetAllActions("");
+        if (allActions && std::string_view(allActions).find("\"vampirebiting\"") != std::string_view::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool CanPairVampireBitePreStart(RE::Actor* a, RE::Actor* b) {
+    if (!a || !b || a == b || a->IsChild() || b->IsChild()) return false;
+    if (!OStimNet::ActorUtils::IsUnrestrictedNavigation() &&
+        !OStimNet::ActorUtils::IsVampire(a) && !OStimNet::ActorUtils::IsVampire(b)) {
+        return false;
+    }
+    const uint32_t fids[2] = {a->GetFormID(), b->GetFormID()};
+    const bool allowSF = OStimNet::Config::GetSingleton().AllowSpawnedFurniture();
+    if (ONavHasCompatibleVampireBiteScene) {
+        return ONavHasCompatibleVampireBiteScene(
+            fids, 2, /*sortActorsForOStim=*/true, "none", /*inferThreadFurniture=*/false,
+            /*allowSexual=*/false, /*allowNonSexual=*/true, allowSF, "");
+    }
+    if (ONavGetSetupActions) {
+        const char* raw = ONavGetSetupActions(fids, 2, "none", "");
+        if (raw && std::string_view(raw).find("\"vampirebiting\"") != std::string_view::npos) {
+            return true;
+        }
+        const uint32_t swapped[2] = {b->GetFormID(), a->GetFormID()};
+        const char* rawSwapped = ONavGetSetupActions(swapped, 2, "none", "");
+        return rawSwapped && std::string_view(rawSwapped).find("\"vampirebiting\"") != std::string_view::npos;
+    }
+    return false;
+}
+
+bool CanThreadVampireBite(int threadID) {
+    if (threadID < 0) return false;
+    auto& store = OStimNet::ThreadDataStore::GetSingleton();
+    const ThreadType tt = store.GetThreadType(threadID);
+    if (tt == ThreadType::Unset || store.IsUndressing(threadID)) return false;
+
+    std::vector<uint32_t> fids;
+    if (g_ostimThreadInterface && g_ostimThreadInterface->IsThreadValid(static_cast<uint32_t>(threadID))) {
+        constexpr uint32_t kMaxActors = 16;
+        OstimNG_API::Thread::ActorData buf[kMaxActors]{};
+        const uint32_t count = g_ostimThreadInterface->GetActors(static_cast<uint32_t>(threadID), buf, kMaxActors);
+        fids.reserve(count);
+        for (uint32_t i = 0; i < count; ++i) {
+            if (buf[i].formID != 0) fids.push_back(buf[i].formID);
+        }
+    }
+    if (fids.empty()) {
+        for (RE::FormID fid : store.GetActorFormIDs(threadID)) {
+            if (fid != 0) fids.push_back(fid);
+        }
+    }
+    if (fids.size() < 2) return false;
+
+    if (!OStimNet::ActorUtils::IsUnrestrictedNavigation()) {
+        bool anyVampire = false;
+        for (uint32_t fid : fids) {
+            if (auto* a = RE::TESForm::LookupByID<RE::Actor>(fid); a && OStimNet::ActorUtils::IsVampire(a)) {
+                anyVampire = true;
+                break;
+            }
+        }
+        if (!anyVampire) return false;
+    }
+
+    const bool isSexualThread = (tt == ThreadType::Sexual);
+    const bool allowSexual    = isSexualThread;
+    const bool allowNonSexual = true;
+    const bool allowSF        = OStimNet::Config::GetSingleton().AllowSpawnedFurniture();
+
+    std::string curScene = store.GetLastSceneID(threadID);
+    if (curScene.empty() && g_ostimThreadInterface &&
+        g_ostimThreadInterface->IsThreadValid(static_cast<uint32_t>(threadID))) {
+        if (const char* live = g_ostimThreadInterface->GetCurrentSceneID(static_cast<uint32_t>(threadID))) {
+            curScene = live;
+        }
+    }
+
+    if (ONavHasCompatibleVampireBiteScene) {
+        return ONavHasCompatibleVampireBiteScene(
+            fids.data(), static_cast<uint32_t>(fids.size()),
+            /*sortActorsForOStim=*/false, "", /*inferThreadFurniture=*/true,
+            allowSexual, allowNonSexual, allowSF, curScene.c_str());
+    }
+    if (ONavGetThreadActions) {
+        const char* raw = ONavGetThreadActions(static_cast<uint32_t>(threadID), "");
+        return raw && std::string_view(raw).find("\"vampirebiting\"") != std::string_view::npos;
+    }
+    return false;
+}
+
 std::string ComputeThreadPaceTier(int threadID, ThreadType threadType) {
     if (threadType != ThreadType::Sexual || !g_ostimThreadInterface) return "";
     uint32_t uid = static_cast<uint32_t>(threadID);
@@ -613,8 +711,127 @@ void Register() {
         });
 
     RegisterDecorator(
+        "is_start_vampire_bite_available",
+        "Returns 'available' if the actor can start a new non-sexual vampire bite / blood-feeding OStim scene "
+        "(not busy, not child, not in combat, non-sexual vampire bite animations are installed, at least one nearby "
+        "non-busy partner forms a compatible vampire-bite pair, and StartVampireBite is not on cooldown).",
+        [](RE::Actor* actor) -> std::string {
+            if (!actor) return "unavailable";
+            if (ActorUtils::IsBlockedForNewEncounter(actor, "is_start_vampire_bite_available")) return "unavailable";
+            auto* global = RE::TESForm::LookupByEditorID<RE::TESGlobal>("skyrimnet_sexlab_ostim_player");
+            if (global && static_cast<int>(global->value) != 1) return "unavailable";
+            if (actor->IsChild() || actor->IsInCombat()) return "unavailable";
+            if (!HasInstalledVampireBiteScenes(/*allowSexual=*/false, /*allowNonSexual=*/true)) return "unavailable";
+            if (OStimNet::ConfirmationModal::GetSingleton().IsOnCooldown("StartVampireBite", actor)) {
+                return "unavailable";
+            }
+            const float radius = OStimNet::Config::GetSingleton().NearbyActorsRadius();
+            const auto nearby = OStimNet::ActorUtils::GetNearbyActors(
+                actor, radius, OStimNet::ActorUtils::OStimCondition::OnlyNotInOStim);
+            for (RE::Actor* candidate : nearby) {
+                if (candidate && !candidate->IsInCombat() &&
+                    !ActorUtils::IsBlockedForNewEncounter(candidate, "is_start_vampire_bite_available") &&
+                    CanPairVampireBitePreStart(actor, candidate)) {
+                    return "available";
+                }
+            }
+            return "unavailable";
+        });
+
+    RegisterDecorator(
+        "ostimnet_vampire_bite_partners",
+        "JSON object listing nearby non-busy partners who have at least one compatible non-sexual vampire bite scene "
+        "with this actor, plus vampire/biter guidance for prompt construction.",
+        [](RE::Actor* actor) -> std::string {
+            nlohmann::json j;
+            j["partnersString"]      = "";
+            j["vampirePartnersString"] = "";
+            j["actorIsVampire"]      = false;
+            if (!actor) return j.dump();
+
+            const bool actorVamp = ActorUtils::IsVampire(actor) || ActorUtils::IsUnrestrictedNavigation();
+            j["actorIsVampire"] = actorVamp;
+
+            const float radius = OStimNet::Config::GetSingleton().NearbyActorsRadius();
+            const auto nearby = OStimNet::ActorUtils::GetNearbyActors(
+                actor, radius, OStimNet::ActorUtils::OStimCondition::OnlyNotInOStim);
+
+            std::vector<std::string> partners;
+            std::vector<std::string> vampPartners;
+            for (RE::Actor* candidate : nearby) {
+                if (!candidate || candidate->IsInCombat()) continue;
+                if (ActorUtils::IsBlockedForNewEncounter(candidate, "ostimnet_vampire_bite_partners")) continue;
+                if (!CanPairVampireBitePreStart(actor, candidate)) continue;
+                std::string name = OStimNet::ThreadDataStore::GetActorDisplayName(candidate, "");
+                if (name.empty()) continue;
+                partners.push_back(name);
+                if (ActorUtils::IsVampire(candidate) || ActorUtils::IsUnrestrictedNavigation()) {
+                    vampPartners.push_back(name);
+                }
+            }
+            j["partnersString"]        = OStimNet::FormatActorList(partners);
+            j["vampirePartnersString"] = OStimNet::FormatActorList(vampPartners);
+            return j.dump();
+        });
+
+    RegisterDecorator(
+        "is_change_vampire_bite_available",
+        "Returns 'available' if this actor is in an active OStim thread (sexual, care, or dance; not undressing) "
+        "that has at least one compatible vampire bite animation matching the thread's furniture and sexual/non-sexual filter.",
+        [](RE::Actor* actor) -> std::string {
+            if (!actor) return "unavailable";
+            if (IsNotInOngoingEncounter(actor, "is_change_vampire_bite_available")) return "unavailable";
+            if (actor->IsChild() || actor->IsInCombat()) return "unavailable";
+            auto& store = OStimNet::ThreadDataStore::GetSingleton();
+            const int threadID = store.GetActorThreadID(actor->GetFormID());
+            if (threadID == -1) return "unavailable";
+            if (OStimNet::ConfirmationModal::GetSingleton().IsOnCooldown("ChangeToVampireBite", actor)) {
+                return "unavailable";
+            }
+            return CanThreadVampireBite(threadID) ? "available" : "unavailable";
+        });
+
+    RegisterDecorator(
+        "ostimnet_thread_vampire_biters",
+        "Returns a JSON object with actorIsVampire, bitersString, participantsString, and otherParticipantsString "
+        "for this actor's active OStim thread.",
+        [](RE::Actor* actor) -> std::string {
+            nlohmann::json j;
+            j["actorIsVampire"]          = false;
+            j["bitersString"]            = "";
+            j["participantsString"]      = "";
+            j["otherParticipantsString"] = "";
+            if (!actor) return j.dump();
+            auto& store = OStimNet::ThreadDataStore::GetSingleton();
+            const int threadID = store.GetActorThreadID(actor->GetFormID());
+            if (threadID == -1) return j.dump();
+            const bool unrestricted = ActorUtils::IsUnrestrictedNavigation();
+            j["actorIsVampire"] = unrestricted || ActorUtils::IsVampire(actor);
+            std::vector<std::string> biters;
+            std::vector<std::string> participants;
+            std::vector<std::string> others;
+            for (RE::FormID fid : store.GetActorFormIDs(threadID)) {
+                auto* a = RE::TESForm::LookupByID<RE::Actor>(fid);
+                if (!a) continue;
+                std::string name = OStimNet::ThreadDataStore::GetActorDisplayName(a, "");
+                if (name.empty()) continue;
+                participants.push_back(name);
+                if (a->GetFormID() != actor->GetFormID()) {
+                    others.push_back(name);
+                }
+                if (unrestricted || ActorUtils::IsVampire(a)) {
+                    biters.push_back(std::move(name));
+                }
+            }
+            j["bitersString"]            = OStimNet::FormatActorList(biters);
+            j["participantsString"]      = OStimNet::FormatActorList(participants);
+            j["otherParticipantsString"] = OStimNet::FormatActorList(others);
+            return j.dump();
+        });
+
+    RegisterDecorator(
         "is_escalate_to_sex_available",
-        "Returns 'available' if this actor is currently in a non-platonic (romantic/lustful/transactional) "
+        "Returns 'available' if this actor is currently in a non-platonic (romantic/lustful/transactional/dom/aggressive) "
         "partner Care or Dance OStim scene and can escalate it into a sexual encounter. Returns 'unavailable' otherwise.",
         [](RE::Actor* actor) -> std::string {
             if (!actor) return "unavailable";
@@ -629,7 +846,9 @@ void Register() {
             if (tt != ThreadType::Care && tt != ThreadType::Dance) return "unavailable";
             if (store.GetActorFormIDs(threadID).size() < 2) return "unavailable";
             const Intent intent = store.GetIntent(threadID);
-            if (intent != Intent::Romantic && intent != Intent::Lustful && intent != Intent::Transactional) {
+            const bool allowAgg = OStimNet::Config::GetSingleton().EnableAggressiveIntent();
+            if (intent != Intent::Romantic && intent != Intent::Lustful && intent != Intent::Transactional &&
+                intent != Intent::Dom && !(allowAgg && intent == Intent::Aggressive)) {
                 return "unavailable";
             }
             if (store.IsUndressing(threadID)) return "unavailable";
@@ -1646,14 +1865,18 @@ bool EvaluateNonSexualScene(const std::vector<RE::FormID>& participantFormIDs, c
     }
 
     // Build context JSON for the prompt template.
+    const bool isVampireBite = (activity == "vampirebiting");
+    const bool enableAggressive = OStimNet::Config::GetSingleton().EnableAggressiveIntent();
     nlohmann::json ctx;
-    ctx["actors"]            = actorUUIDs;
-    ctx["actorNames"]        = OStimNet::FormatActorList(actorNameVec);
-    ctx["participant_count"] = static_cast<int>(participantFormIDs.size());
-    ctx["activity"]          = activity;
-    ctx["isDance"]           = (activity == "dancing");
-    ctx["intent"]            = intent;
-    ctx["reason"]            = reason;
+    ctx["actors"]                 = actorUUIDs;
+    ctx["actorNames"]             = OStimNet::FormatActorList(actorNameVec);
+    ctx["participant_count"]      = static_cast<int>(participantFormIDs.size());
+    ctx["activity"]               = activity;
+    ctx["isDance"]                = (activity == "dancing");
+    ctx["isVampireBite"]          = isVampireBite;
+    ctx["enableAggressiveIntent"] = enableAggressive;
+    ctx["intent"]                 = intent;
+    ctx["reason"]                 = reason;
     if (initiatorFormID != 0) {
         uint64_t uuid = ActorRefIDToUUID(initiatorFormID);
         ctx["initiator"] = uuid != 0 ? uuid : static_cast<uint64_t>(0);
@@ -1738,17 +1961,30 @@ bool EvaluateNonSexualScene(const std::vector<RE::FormID>& participantFormIDs, c
             return;
         }
 
-        auto isValidCareIntent = [](const std::string& s) {
-            return s == "romantic" || s == "platonic" || s == "lustful" || s == "transactional";
+        const bool isVampAct = (activity == "vampirebiting");
+        const bool allowAgg  = OStimNet::Config::GetSingleton().EnableAggressiveIntent();
+        auto normalizeNonSexIntent = [isVampAct, allowAgg](const std::string& raw) -> std::string {
+            if (raw == "romantic" || raw == "platonic" || raw == "lustful" || raw == "transactional") {
+                return raw;
+            }
+            if (isVampAct) {
+                if (raw == "dom") return "dom";
+                if (raw == "aggressive") return allowAgg ? "aggressive" : "dom";
+            }
+            return {};
         };
-        std::string resolvedIntent = isValidCareIntent(intent) ? intent : "romantic";
+        std::string resolvedIntent = normalizeNonSexIntent(intent);
+        if (resolvedIntent.empty()) {
+            resolvedIntent = isVampAct ? "lustful" : "romantic";
+        }
         if (resp.contains("intent") && resp["intent"].is_string()) {
             std::string respIntent = resp["intent"].get<std::string>();
             std::transform(respIntent.begin(), respIntent.end(), respIntent.begin(), [](unsigned char c) {
                 return static_cast<char>(std::tolower(c));
             });
-            if (isValidCareIntent(respIntent)) {
-                resolvedIntent = std::move(respIntent);
+            std::string normResp = normalizeNonSexIntent(respIntent);
+            if (!normResp.empty()) {
+                resolvedIntent = std::move(normResp);
             }
         }
 
@@ -1774,7 +2010,8 @@ bool EvaluateNonSexualScene(const std::vector<RE::FormID>& participantFormIDs, c
         auto mainArr      = nlohmann::json::array();
         auto secondaryArr = nlohmann::json::array();
 
-        if (resolvedIntent == "transactional") {
+        if (resolvedIntent == "transactional" ||
+            (isVampAct && (resolvedIntent == "dom" || resolvedIntent == "aggressive"))) {
             auto mainFormIDs = JsonService::ResolveNamesToFormIDs(resp, "mainActors", nameToFormID, "EvaluateNonSexualScene");
             auto secFormIDs  = JsonService::ResolveNamesToFormIDs(resp, "secondaryActors", nameToFormID, "EvaluateNonSexualScene");
 
@@ -3360,6 +3597,22 @@ void SummarizeEncounterAndFireStop(EncounterStopSnapshot snapshot) {
                         snapshot.threadID);
         fireStopOnMain(snapshot, fallbackSummary);
     }
+}
+
+bool CanActorsVampireBite(const std::vector<RE::Actor*>& actors, int threadID) {
+    if (threadID >= 0) {
+        return CanThreadVampireBite(threadID);
+    }
+    std::vector<RE::Actor*> valid;
+    valid.reserve(actors.size());
+    for (RE::Actor* a : actors) {
+        if (a) valid.push_back(a);
+    }
+    if (valid.size() != 2) return false;
+    if (!HasInstalledVampireBiteScenes(/*allowSexual=*/false, /*allowNonSexual=*/true)) {
+        return false;
+    }
+    return CanPairVampireBitePreStart(valid[0], valid[1]);
 }
 
 }  // namespace OStimNet::SkyrimNetIntegration

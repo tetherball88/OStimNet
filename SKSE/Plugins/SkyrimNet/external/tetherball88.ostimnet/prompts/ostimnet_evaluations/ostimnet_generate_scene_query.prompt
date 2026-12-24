@@ -2,7 +2,7 @@
 You write concise search queries to match OStim animations in Skyrim against a vector database of literal, pose-by-pose animation descriptions.
 
 ## Scene Setup
-- **Mode:** {% if mode == "care" %}non-sexual affectionate animation{% elif mode == "dance" %}dance animation (solo or partner dancing){% elif mode == "afterglow" %}post-climax non-sexual afterglow animation (cuddling, hugging, gentle kissing, spooning, or resting together){% elif slowStart %}opening foreplay animation — intimate buildup without vaginal or anal penetration{% else %}intimate / sexual animation{% endif %}{% if intent != "" %} (`{{ intent }}` tone){% endif %}
+- **Mode:** {% if mode == "care" %}non-sexual affectionate animation{% elif mode == "dance" %}dance animation (solo or partner dancing){% elif mode == "vampire_bite_nonsexual" %}non-sexual vampire neck bite / blood-feeding embrace (no intercourse or genital stimulation){% elif mode == "vampire_bite_sexual" %}vampire neck bite during an intimate / sexual animation{% elif mode == "afterglow" %}post-climax non-sexual afterglow animation (cuddling, hugging, gentle kissing, spooning, or resting together){% elif slowStart %}opening foreplay animation — intimate buildup without vaginal or anal penetration{% else %}intimate / sexual animation{% endif %}{% if intent != "" %} (`{{ intent }}` tone){% endif %}
 - **Surface:** `{{ furniture }}`
 {% if activity != "" %}- **Required activity:** `{{ activity }}`
 {% endif -%}
@@ -16,6 +16,10 @@ You write concise search queries to match OStim animations in Skyrim against a v
 - **Strict `Surface` match:** Keep the pose strictly on `Surface` — when `Surface` is `floor`, describe only open-floor posture with zero furniture or room surfaces, even if dialogue or inner thoughts mention them.
 {% if mode == "care" or mode == "afterglow" -%}
 - **Literal posture & affectionate contact:** State each participant's body stance, facing direction, and plain non-sexual affectionate contact.
+{% elif mode == "vampire_bite_nonsexual" -%}
+- **Literal posture & non-sexual vampire neck bite:** State each participant's body stance, facing direction, hold/embrace, and explicitly who bites whose neck (never invert biter and bitten partner; include zero sexual or genital acts).
+{% elif mode == "vampire_bite_sexual" -%}
+- **Literal stance, facing, vampire neck bite & sexual contact:** State each participant's body stance, facing direction, explicitly who bites whose neck (never invert biter and bitten partner), and any plain anatomical sexual act taking place simultaneously.
 {% elif mode == "dance" -%}
 - **Literal dance movement & posture:** State each dancer's stance, rhythm/style (lively, graceful, slow, sensual, close partner hold, or solo routine), facing direction, and movement. No sexual acts unless explicitly requested; keep descriptions literal and grounded.
 {% elif slowStart -%}

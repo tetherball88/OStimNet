@@ -1165,16 +1165,21 @@ bool EvaluateNonSexualScene(
         participantsList.push_back(std::move(pObj));
     }
 
+    const bool isVampireBite    = (activity == "vampirebiting");
+    const bool enableAggressive = OStimNet::Config::GetSingleton().EnableAggressiveIntent();
+
     nlohmann::json baseCtx;
-    baseCtx["participantsList"] = std::move(participantsList);
-    baseCtx["eventFilterUUIDs"] = std::move(eventFilterUUIDs);
-    baseCtx["actorNames"]       = OStimNet::FormatActorList(actorNameVec);
-    baseCtx["initiatorName"]    = initiatorName;
-    baseCtx["activity"]         = activity;
-    baseCtx["isDance"]          = (activity == "dancing");
-    baseCtx["intent"]           = intent;
-    baseCtx["reason"]           = reason;
-    baseCtx["step"]             = 1;
+    baseCtx["participantsList"]       = std::move(participantsList);
+    baseCtx["eventFilterUUIDs"]       = std::move(eventFilterUUIDs);
+    baseCtx["actorNames"]             = OStimNet::FormatActorList(actorNameVec);
+    baseCtx["initiatorName"]          = initiatorName;
+    baseCtx["activity"]               = activity;
+    baseCtx["isDance"]                = (activity == "dancing");
+    baseCtx["isVampireBite"]          = isVampireBite;
+    baseCtx["enableAggressiveIntent"] = enableAggressive;
+    baseCtx["intent"]                 = intent;
+    baseCtx["reason"]                 = reason;
+    baseCtx["step"]                   = 1;
 
     std::string step1ContextJson = baseCtx.dump();
     std::string templateName     = "ostimnet_evaluate_nonsexual_scene";
@@ -1224,21 +1229,38 @@ bool EvaluateNonSexualScene(
             return;
         }
 
-        auto isValidCareIntent = [](const std::string& s) {
-            return s == "romantic" || s == "platonic" || s == "lustful" || s == "transactional";
+        const bool isVampAct = (activity == "vampirebiting");
+        const bool allowAgg  = OStimNet::Config::GetSingleton().EnableAggressiveIntent();
+        auto normalizeNonSexIntent = [isVampAct, allowAgg](const std::string& raw) -> std::string {
+            if (raw == "romantic" || raw == "platonic" || raw == "lustful" || raw == "transactional") {
+                return raw;
+            }
+            if (isVampAct) {
+                if (raw == "dom") return "dom";
+                if (raw == "aggressive") return allowAgg ? "aggressive" : "dom";
+            }
+            return {};
         };
-        std::string fallbackIntent = isValidCareIntent(intent) ? intent : "romantic";
-        std::string resolvedIntent = GetChoiceAnswer(parsed["answers"], "intent", fallbackIntent);
-        if (!isValidCareIntent(resolvedIntent)) {
+        std::string fallbackIntent = normalizeNonSexIntent(intent);
+        if (fallbackIntent.empty()) {
+            fallbackIntent = isVampAct ? "lustful" : "romantic";
+        }
+        std::string resolvedIntent = normalizeNonSexIntent(
+            GetChoiceAnswer(parsed["answers"], "intent", fallbackIntent));
+        if (resolvedIntent.empty()) {
             resolvedIntent = fallbackIntent;
         }
 
         SKSE::log::info("SkyrimNetDecisions::EvaluateNonSexualScene Step 1 resolved intent='{}', queuing Step 2 (consent)",
                         resolvedIntent);
 
+        const bool askNonSexRoles =
+            (resolvedIntent == "transactional" ||
+             (isVampAct && (resolvedIntent == "dom" || resolvedIntent == "aggressive"))) &&
+            parties.size() >= 2;
         std::vector<RoleCombination> roleCombos;
         nlohmann::json roleCombinationsJson = nlohmann::json::array();
-        if (resolvedIntent == "transactional" && parties.size() >= 2) {
+        if (askNonSexRoles) {
             std::vector<RoleActorItem> roleActors;
             roleActors.reserve(parties.size());
             for (const auto& p : parties) {
@@ -1325,7 +1347,7 @@ bool EvaluateNonSexualScene(
             auto mainArr      = nlohmann::json::array();
             auto secondaryArr = nlohmann::json::array();
 
-            if (resolvedIntent == "transactional" && !roleCombos.empty()) {
+            if (!roleCombos.empty()) {
                 std::string defaultComboKey = roleCombos[0].key;
                 for (const auto& c : roleCombos) {
                     if (std::find(c.mainFormIDs.begin(), c.mainFormIDs.end(), static_cast<uint32_t>(initiatorFormID)) !=

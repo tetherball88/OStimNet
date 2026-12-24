@@ -1,0 +1,38 @@
+customCategory: TTON_CategoryStart
+name: StartVampireBite
+description: "{{render_template(\"ostimnet_actions/ostimnet_action_start_vampire_bite\")}}"
+questEditorId: TTON_MainController
+scriptName: TTON_Actions
+executionFunctionName: StartVampireBiteExecute
+parameterMapping:
+  - type: speaker
+    name: akActor
+    description: Speaker Actor parameter (triggering entity)
+  - type: dynamic
+    name: biter
+    description: Display name of the vampire who performs the bite (sinks their fangs into target's neck).
+    useNearbyActors: false
+    optional: true
+  - type: dynamic
+    name: target
+    description: Display name of the person being bitten / fed upon (must differ from biter; speaker must be either biter or target).
+    useNearbyActors: false
+    optional: true
+  - type: dynamic
+    name: intent
+    description: platonic|romantic|lustful|transactional|dom|aggressive
+  - type: dynamic
+    name: initiator
+    description: Actor's display name who initiated, requested, or demanded the vampire bite.
+    useNearbyActors: false
+  - type: dynamic
+    name: reasoning
+    description: Short 1-2 sentence description of who bites whom, their posture/mood, and why the vampire bite is starting right now.
+enabled: true
+eligibilityRules:
+  - conditions:
+      - decoratorName: is_start_vampire_bite_available
+        arguments:
+          - currentActor
+        comparisonOperator: ==
+        expectedValue: "available"

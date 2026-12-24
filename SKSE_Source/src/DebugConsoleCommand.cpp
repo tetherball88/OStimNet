@@ -731,6 +731,8 @@ std::string BuildEffectiveConfigJson() {
         { "danceRestrictNavigation", cfg.DanceRestrictNavigation() },
         { "confirmStartDance", cfg.ConfirmStartDance() },
         { "confirmChangeDance", cfg.ConfirmChangeDance() },
+        { "confirmStartVampireBite", cfg.ConfirmStartVampireBite() },
+        { "confirmChangeVampireBite", cfg.ConfirmChangeVampireBite() },
         { "confirmEscalateToSex", cfg.ConfirmEscalateToSex() }
     };
 
@@ -823,6 +825,8 @@ std::string BuildDiagnosticsText(const std::string& note,
         os << "  ONavSearchScenesTopKRAG: " << (ONavSearchScenesTopKRAG ? "available" : "missing") << "\n";
         os << "  ONavHasDanceScenes:      " << (ONavHasDanceScenes ? "available" : "missing") << "\n";
         os << "  ONavGetMatchingDanceTypes: " << (ONavGetMatchingDanceTypes ? "available" : "missing") << "\n";
+        os << "  ONavHasVampireBiteScenes: " << (ONavHasVampireBiteScenes ? "available" : "missing") << "\n";
+        os << "  ONavHasCompatibleVampireBiteScene: " << (ONavHasCompatibleVampireBiteScene ? "available" : "missing") << "\n";
         if (ONavGetAllPositions) {
             const char* posJson = ONavGetAllPositions();
             os << "  Loaded Positions Count:  " << CountJsonArrayLength(posJson) << "\n";

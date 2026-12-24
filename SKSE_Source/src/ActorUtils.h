@@ -136,6 +136,26 @@ inline bool HasSchlong(RE::Actor* actor) {
     return isMale;
 }
 
+/// Returns true when OStim's "Unrestricted Navigation" (OStim.esp 0xECD) is enabled,
+/// disabling intendedSex and actor-property requirement checks.
+inline bool IsUnrestrictedNavigation() {
+    return detail::ReadOStimGlobalBool(0xECD, false);
+}
+
+/// Returns true if the actor meets OStim's "vampire" requirement (evaluates OStimVampireCondition
+/// perk OStim.esp|0xEDA, with fallback to the vanilla "Vampire" keyword).
+inline bool IsVampire(RE::Actor* actor) {
+    if (!actor) return false;
+    if (auto* dh = RE::TESDataHandler::GetSingleton()) {
+        if (auto* vampPerk = dh->LookupForm<RE::BGSPerk>(0xEDA, "OStim.esp")) {
+            if (vampPerk->perkConditions) {
+                return vampPerk->perkConditions.IsTrue(actor, actor);
+            }
+        }
+    }
+    return actor->HasKeywordString("Vampire");
+}
+
 /// Returns true if the actor is female with a real schlong (futa).
 inline bool IsFuta(RE::Actor* actor) {
     if (!actor) return false;

@@ -212,7 +212,9 @@ nlohmann::json BuildNavigatorConstraintsJson(
     bool inferThreadFurniture,
     const std::string& currentSceneIdOverride,
     bool slowStart = false,
-    const std::string& danceType = "") {
+    const std::string& danceType = "",
+    int biterSlot = -1,
+    int targetSlot = -1) {
     nlohmann::json constraints;
     constraints["mode"]                  = mode;
     constraints["threadId"]              = threadID;
@@ -227,6 +229,12 @@ nlohmann::json BuildNavigatorConstraintsJson(
     constraints["isFemDom"]              = isFemDom;
     constraints["dominantSlots"]         = dominantSlots;
     constraints["initiatorSlot"]         = initiatorSlot;
+    if (biterSlot >= 0) {
+        constraints["biterSlot"] = biterSlot;
+    }
+    if (targetSlot >= 0) {
+        constraints["targetSlot"] = targetSlot;
+    }
     constraints["excludeClimaxStages"]   = true;
     constraints["slowStart"]             = slowStart;
     constraints["allowSpawnedFurniture"] = Config::GetSingleton().AllowSpawnedFurniture();
@@ -258,8 +266,32 @@ std::string BuildActionDirectionHint(
     const std::string& activityCsv,
     const std::string& displayNamesJoined,
     const std::vector<std::pair<std::string, std::string>>& nameAndSex,
-    const std::string& danceType = "") {
+    const std::string& danceType = "",
+    int biterSlot = -1,
+    int targetSlot = -1) {
     if (nameAndSex.empty()) return {};
+
+    auto resolveTargetLabel = [&](int bSlot, int tSlot) -> std::string {
+        if (tSlot >= 0 && static_cast<size_t>(tSlot) < nameAndSex.size() && tSlot != bSlot) {
+            return nameAndSex[static_cast<size_t>(tSlot)].first;
+        }
+        std::vector<std::string> targetNames;
+        for (size_t i = 0; i < nameAndSex.size(); ++i) {
+            if (static_cast<int>(i) != bSlot) targetNames.push_back(nameAndSex[i].first);
+        }
+        return FormatActorList(targetNames);
+    };
+
+    if (mode == "vampire_bite_nonsexual") {
+        if (biterSlot >= 0 && static_cast<size_t>(biterSlot) < nameAndSex.size() && nameAndSex.size() >= 2) {
+            const std::string& biterName = nameAndSex[static_cast<size_t>(biterSlot)].first;
+            const std::string targetList = resolveTargetLabel(biterSlot, targetSlot);
+            return biterName + " sinks their fangs into " + targetList +
+                   "'s neck in a non-sexual vampire bite / blood-feeding embrace "
+                   "(no intercourse, oral sex, or genital acts — never invert who bites whom).";
+        }
+        return displayNamesJoined + " engage in a non-sexual vampire neck bite / blood-feeding embrace (no genital acts).";
+    }
 
     if (mode == "dance") {
         if (!danceType.empty()) {
@@ -289,7 +321,16 @@ std::string BuildActionDirectionHint(
         return {};
     }
 
-    if (mode != "sex") return {};
+    if (mode != "sex" && mode != "vampire_bite_sexual") return {};
+
+    std::string bitePrefix;
+    if (mode == "vampire_bite_sexual" && biterSlot >= 0 &&
+        static_cast<size_t>(biterSlot) < nameAndSex.size() && nameAndSex.size() >= 2) {
+        const std::string& biterName = nameAndSex[static_cast<size_t>(biterSlot)].first;
+        const std::string targetList = resolveTargetLabel(biterSlot, targetSlot);
+        bitePrefix = biterName + " sinks their fangs into " + targetList +
+                     "'s neck in a vampire bite (never invert who bites whom). ";
+    }
 
     auto hasCock  = [&](size_t i) { return nameAndSex[i].second == "male" || nameAndSex[i].second == "futa"; };
     auto hasPussy = [&](size_t i) { return nameAndSex[i].second == "female" || nameAndSex[i].second == "futa"; };
@@ -304,18 +345,18 @@ std::string BuildActionDirectionHint(
     const std::string pussyList = FormatActorList(pussyNames);
 
     if (!cockList.empty() && !pussyList.empty()) {
-        return "Only " + cockList + (cockNames.size() == 1 ? " has a cock" : " have cocks") +
+        return bitePrefix + "Only " + cockList + (cockNames.size() == 1 ? " has a cock" : " have cocks") +
                ", and only " + pussyList +
                (pussyNames.size() == 1 ? " has a pussy and breasts" : " have pussies and breasts") +
                " — never invert organs.";
     }
     if (cockList.empty() && !pussyList.empty()) {
-        return "No participant has a cock — describe actions matching female anatomy on " + pussyList + ".";
+        return bitePrefix + "No participant has a cock — describe actions matching female anatomy on " + pussyList + ".";
     }
     if (!cockList.empty() && pussyList.empty()) {
-        return "All participants (" + cockList + ") are male (have cocks, no pussies).";
+        return bitePrefix + "All participants (" + cockList + ") are male (have cocks, no pussies).";
     }
-    return {};
+    return bitePrefix;
 }
 
 }  // namespace
@@ -535,13 +576,15 @@ std::string RagSceneSearchService::ExecuteNavigatorRagSearchOnGameThread(
     bool inferThreadFurniture,
     const std::string& currentSceneIdOverride,
     bool slowStart,
-    const std::string& danceType) {
+    const std::string& danceType,
+    int biterSlot,
+    int targetSlot) {
     if (!ONavSearchSceneRAG || slotFormIDs.empty()) return {};
 
     const nlohmann::json constraints = BuildNavigatorConstraintsJson(
         slotFormIDs, sortActorsInNav, mode, furnitureType, forceFurniture,
         activity, intent, isFemDom, dominantSlots, initiatorSlot, threadID,
-        normalizedQuery, inferThreadFurniture, currentSceneIdOverride, slowStart, danceType);
+        normalizedQuery, inferThreadFurniture, currentSceneIdOverride, slowStart, danceType, biterSlot, targetSlot);
 
     const std::string constraintsStr = constraints.dump();
     const float* vecPtr              = queryVector.empty() ? nullptr : queryVector.data();
@@ -570,14 +613,16 @@ RagSceneSearchService::RagTopKResult RagSceneSearchService::ExecuteNavigatorRagT
     bool inferThreadFurniture,
     const std::string& currentSceneIdOverride,
     bool slowStart,
-    const std::string& danceType) {
+    const std::string& danceType,
+    int biterSlot,
+    int targetSlot) {
     RagTopKResult out;
     if (!ONavSearchScenesTopKRAG || slotFormIDs.empty()) return out;
 
     const nlohmann::json constraints = BuildNavigatorConstraintsJson(
         slotFormIDs, sortActorsInNav, mode, furnitureType, forceFurniture,
         activity, intent, isFemDom, dominantSlots, initiatorSlot, threadID,
-        normalizedQuery, inferThreadFurniture, currentSceneIdOverride, slowStart, danceType);
+        normalizedQuery, inferThreadFurniture, currentSceneIdOverride, slowStart, danceType, biterSlot, targetSlot);
 
     const std::string constraintsStr = constraints.dump();
     const float* vecPtr              = queryVector.empty() ? nullptr : queryVector.data();
@@ -650,7 +695,9 @@ void RagSceneSearchService::ResolveTopKAndRerankOnGameThread(
     bool inferThreadFurniture,
     const std::string& currentSceneIdOverride,
     bool slowStart,
-    const std::string& danceType) {
+    const std::string& danceType,
+    int biterSlot,
+    int targetSlot) {
     const auto tNavStart = std::chrono::steady_clock::now();
 
     // Backwards compatibility when running against an older OStimNavigator.dll without Top-K export.
@@ -658,7 +705,7 @@ void RagSceneSearchService::ResolveTopKAndRerankOnGameThread(
         std::string sceneId = ExecuteNavigatorRagSearchOnGameThread(
             slotFormIDs, sortActorsInNav, mode, furnitureType, forceFurniture,
             activity, intent, isFemDom, dominantSlots, initiatorSlot, threadID,
-            normalizedQuery, queryVector, inferThreadFurniture, currentSceneIdOverride, slowStart, danceType);
+            normalizedQuery, queryVector, inferThreadFurniture, currentSceneIdOverride, slowStart, danceType, biterSlot, targetSlot);
         const auto navUs = std::chrono::duration_cast<std::chrono::microseconds>(
             std::chrono::steady_clock::now() - tNavStart).count();
         const auto totalMs = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -673,11 +720,11 @@ void RagSceneSearchService::ResolveTopKAndRerankOnGameThread(
         return;
     }
 
-    const uint32_t kMaxCandidates = (mode == "sex") ? 15u : 10u;
+    const uint32_t kMaxCandidates = (mode == "sex" || mode == "vampire_bite_sexual") ? 15u : 10u;
     RagTopKResult topK = ExecuteNavigatorRagTopKOnGameThread(
         slotFormIDs, slotNames, sortActorsInNav, mode, furnitureType, forceFurniture,
         activity, intent, isFemDom, dominantSlots, initiatorSlot, threadID,
-        normalizedQuery, queryVector, kMaxCandidates, inferThreadFurniture, currentSceneIdOverride, slowStart, danceType);
+        normalizedQuery, queryVector, kMaxCandidates, inferThreadFurniture, currentSceneIdOverride, slowStart, danceType, biterSlot, targetSlot);
 
     const auto navUs = std::chrono::duration_cast<std::chrono::microseconds>(
         std::chrono::steady_clock::now() - tNavStart).count();
@@ -976,6 +1023,8 @@ RE::BSScript::LatentStatus RagSceneSearchService::SearchSceneLatent(
     nlohmann::json           actorUUIDs       = nlohmann::json::array();
     nlohmann::json           participantsJson = nlohmann::json::array();
     int                      initiatorSlot    = -1;
+    int                      biterSlot        = -1;
+    int                      targetSlot       = -1;
     bool                     isFemDom         = false;
 
     const uint32_t initiatorFID = params.initiator ? params.initiator->GetFormID() : 0;
@@ -1001,6 +1050,12 @@ RE::BSScript::LatentStatus RagSceneSearchService::SearchSceneLatent(
         if (initiatorFID != 0 && s.formID == initiatorFID) {
             initiatorSlot = static_cast<int>(i);
         }
+        if (params.biterFormID != 0 && s.formID == params.biterFormID) {
+            biterSlot = static_cast<int>(i);
+        }
+        if (params.targetFormID != 0 && s.formID == params.targetFormID) {
+            targetSlot = static_cast<int>(i);
+        }
 
         nlohmann::json pObj;
         pObj["slot"]    = static_cast<int>(i);
@@ -1009,6 +1064,31 @@ RE::BSScript::LatentStatus RagSceneSearchService::SearchSceneLatent(
         pObj["anatomy"] = DescribeAnatomyForPrompt(s.sexLabel);
         pObj["role"]    = s.isMain ? "leading" : "receptive/supporting";
         participantsJson.push_back(std::move(pObj));
+    }
+
+    // If biterSlot wasn't explicitly resolved in vampire_bite_* modes and requirement checks are active,
+    // infer the sole vampire participant as the biter when unambiguous.
+    if (biterSlot < 0 &&
+        (params.mode == "vampire_bite_nonsexual" || params.mode == "vampire_bite_sexual") &&
+        !ActorUtils::IsUnrestrictedNavigation()) {
+        int soleVampSlot = -1;
+        int vampCount = 0;
+        for (size_t i = 0; i < slots.size(); ++i) {
+            if (auto* a = RE::TESForm::LookupByID<RE::Actor>(slots[i].formID); a && ActorUtils::IsVampire(a)) {
+                soleVampSlot = static_cast<int>(i);
+                ++vampCount;
+            }
+        }
+        if (vampCount == 1) {
+            biterSlot = soleVampSlot;
+        }
+    }
+    if (targetSlot == biterSlot) {
+        targetSlot = -1;
+    }
+    if (targetSlot < 0 && biterSlot >= 0 && slots.size() == 2 &&
+        (params.mode == "vampire_bite_nonsexual" || params.mode == "vampire_bite_sexual")) {
+        targetSlot = (biterSlot == 0) ? 1 : 0;
     }
 
     // Fetch recent npc_thoughts from the requesting NPC — or, when the player is the initiator,
@@ -1041,9 +1121,17 @@ RE::BSScript::LatentStatus RagSceneSearchService::SearchSceneLatent(
         ? "floor / standing (no furniture)"
         : params.furnitureType;
 
+    const bool isVampireBiteMode =
+        (params.mode == "vampire_bite_nonsexual" || params.mode == "vampire_bite_sexual");
+    const std::string effectiveActivity =
+        (params.mode == "care") ? params.activity
+                                : (params.mode == "dance" ? std::string("dancing")
+                                                          : (isVampireBiteMode ? std::string("vampirebiting")
+                                                                               : std::string{}));
+
     const std::string formattedActorNames = FormatActorList(slotNames);
     const std::string actionDirectionHint = BuildActionDirectionHint(
-        params.mode, params.activity, formattedActorNames, nameAndSex, params.danceType);
+        params.mode, effectiveActivity, formattedActorNames, nameAndSex, params.danceType, biterSlot, targetSlot);
 
     const bool slowStart =
         (params.mode == "sex" && params.isStart && !params.isGroupJoin &&
@@ -1064,7 +1152,7 @@ RE::BSScript::LatentStatus RagSceneSearchService::SearchSceneLatent(
     promptCtx["currentSceneDescription"] = currentSceneDesc;
     promptCtx["intent"]                  = params.intent;
     promptCtx["furniture"]               = furnDisplay;
-    promptCtx["activity"]                = (params.mode == "care") ? params.activity : (params.mode == "dance" ? "dancing" : "");
+    promptCtx["activity"]                = effectiveActivity;
     promptCtx["positionGeometry"]        = "";
     promptCtx["actionDirectionHint"]     = actionDirectionHint;
     promptCtx["reasoning"]               = params.reasoning;
@@ -1077,16 +1165,16 @@ RE::BSScript::LatentStatus RagSceneSearchService::SearchSceneLatent(
     }
     SKSE::log::info(
         "RagSceneSearchService: start mode='{}' thread={} isStart={} isGroupJoin={} slowStart={} furn='{}'(force={}) "
-        "act='{}' intent='{}' danceType='{}' slots=[{}]",
+        "act='{}' intent='{}' danceType='{}' biterSlot={} targetSlot={} slots=[{}]",
         params.mode, params.threadID, params.isStart, params.isGroupJoin, slowStart,
         params.furnitureType, params.forceFurniture,
-        params.activity, params.intent, params.danceType, slotSummary);
+        effectiveActivity, params.intent, params.danceType, biterSlot, targetSlot, slotSummary);
 
     const auto tSearchStart        = std::chrono::steady_clock::now();
     const std::string modeCopy     = params.mode;
     const std::string furnCopy     = params.furnitureType;
     const bool        forceFurn    = params.forceFurniture;
-    const std::string activityCopy = (params.mode == "care") ? params.activity : (params.mode == "dance" ? std::string("dancing") : std::string{});
+    const std::string activityCopy = effectiveActivity;
     const std::string intentCopy   = params.intent;
     const std::string danceTypeCopy = params.danceType;
     const int         threadID     = params.threadID;
@@ -1094,14 +1182,14 @@ RE::BSScript::LatentStatus RagSceneSearchService::SearchSceneLatent(
     const std::string promptCtxStr = promptCtx.dump();
     auto resolveOnGameThread = [this, vm, stackID, expectedEpoch, slotFormIDs, slotNames,
                                 modeCopy, furnCopy, forceFurn, activityCopy, intentCopy, danceTypeCopy,
-                                isFemDom, dominantSlots, initiatorSlot, threadID, slowStart, tSearchStart,
+                                isFemDom, dominantSlots, initiatorSlot, biterSlot, targetSlot, threadID, slowStart, tSearchStart,
                                 rerankBaseCtx = std::move(promptCtx)](
                                    std::string normQuery, std::vector<float> queryVec) mutable {
         UI::AddEpochTask(
             expectedEpoch,
             [this, vm, stackID, expectedEpoch, slotFormIDs, slotNames, modeCopy, furnCopy,
              forceFurn, activityCopy, intentCopy, danceTypeCopy, isFemDom, dominantSlots, initiatorSlot,
-             threadID, slowStart, tSearchStart, rerankBaseCtx = std::move(rerankBaseCtx),
+             biterSlot, targetSlot, threadID, slowStart, tSearchStart, rerankBaseCtx = std::move(rerankBaseCtx),
              normQuery = std::move(normQuery), queryVec = std::move(queryVec)]() mutable {
                 ResolveTopKAndRerankOnGameThread(
                     expectedEpoch,
@@ -1129,7 +1217,9 @@ RE::BSScript::LatentStatus RagSceneSearchService::SearchSceneLatent(
                     /*inferThreadFurniture=*/false,
                     /*currentSceneIdOverride=*/"",
                     slowStart,
-                    danceTypeCopy);
+                    danceTypeCopy,
+                    biterSlot,
+                    targetSlot);
             });
     };
 

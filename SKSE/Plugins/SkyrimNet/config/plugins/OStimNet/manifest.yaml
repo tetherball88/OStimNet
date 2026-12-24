@@ -360,6 +360,18 @@ schema:
       description: "When enabled, a confirmation modal is shown when an NPC wants to switch to a different dance move with the player. Disable to auto-accept without prompting."
       defaultValue: true
       category: "Action Confirmations"
+    - name: "Confirm: Start vampire bite"
+      path: "tton.confirmations.startVampireBite"
+      type: "bool"
+      description: "When enabled, a confirmation modal is shown when an NPC wants to start a vampire bite scene with the player. Disable to auto-accept without prompting."
+      defaultValue: true
+      category: "Action Confirmations"
+    - name: "Confirm: Change to vampire bite"
+      path: "tton.confirmations.changeVampireBite"
+      type: "bool"
+      description: "When enabled, a confirmation modal is shown when an NPC wants to switch an ongoing scene with the player to a vampire bite. Disable to auto-accept without prompting."
+      defaultValue: true
+      category: "Action Confirmations"
     - name: "Confirm: Escalate to sex"
       path: "tton.confirmations.escalateToSex"
       type: "bool"

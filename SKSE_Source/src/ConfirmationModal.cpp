@@ -234,7 +234,8 @@ namespace OStimNet {
             const std::string& threadTypeStr,
             const std::string& danceTypeStr,
             const std::string& proposedSceneDesc,
-            const std::string& leadActorName) {
+            const std::string& leadActorName,
+            const std::string& targetActorName = "") {
             ActionDisplayInfo info;
             const bool hasFurniture = !furnitureStr.empty() && furnitureStr != "floor" && furnitureStr != "none";
             const bool isDance = (threadTypeStr == "dance");
@@ -309,6 +310,37 @@ namespace OStimNet {
                 info.message += ".";
                 AppendDetailLine(info.detailsText, "Dance Style", danceTypeStr);
                 AppendDetailLine(info.detailsText, "Proposed Dance", proposedSceneDesc);
+                return info;
+            }
+
+            if (actionType == "startvampirebite") {
+                info.title = "Confirm Vampire Bite";
+                info.tone = (intent == Intent::Aggressive)
+                    ? UI::ModalTone::Danger
+                    : ((intent == Intent::Dom) ? UI::ModalTone::Warning : UI::ModalTone::Default);
+                info.message = mainActorList + " wants to start a vampire bite scene";
+                if (!secondaryActorList.empty()) {
+                    info.message += " with " + secondaryActorList;
+                }
+                info.message += ".\nDo you accept this?";
+                AppendDetailLine(info.detailsText, "Biter", leadActorName);
+                AppendDetailLine(info.detailsText, "Target", targetActorName);
+                AppendDetailLine(info.detailsText, "Intent", intentStr);
+                return info;
+            }
+
+            if (actionType == "changetovampirebite") {
+                info.title = "Change to Vampire Bite";
+                info.tone = (intent == Intent::Aggressive) ? UI::ModalTone::Danger : UI::ModalTone::Default;
+                info.message = mainActorList + " wants to switch to a vampire bite";
+                if (!secondaryActorList.empty()) {
+                    info.message += " with " + secondaryActorList;
+                }
+                info.message += ".";
+                AppendDetailLine(info.detailsText, "Biter", leadActorName);
+                AppendDetailLine(info.detailsText, "Target", targetActorName);
+                AppendDetailLine(info.detailsText, "Position", positionsStr);
+                AppendDetailLine(info.detailsText, "Proposed Scene", proposedSceneDesc);
                 return info;
             }
 
@@ -475,6 +507,21 @@ namespace OStimNet {
                 return mainActorList + " wanted to switch to a different dance move" + withSecondary + ", but " + player +
                        " refused.";
             }
+            if (actionType == "changetovampirebite") {
+                if (!inlineProposed.empty()) {
+                    return mainActorList + " wanted to switch to a vampire bite" + withSecondary +
+                           " (" + inlineProposed + "), but " + player + " refused.";
+                }
+                return mainActorList + " wanted to switch to a vampire bite" + withSecondary + ", but " + player +
+                       " refused.";
+            }
+            if (actionType == "startvampirebite") {
+                if (playerIsMain) {
+                    return player + " decided not to go through with a vampire bite" + withSecondary + ".";
+                }
+                return mainActorList + " wanted to start a vampire bite" + withSecondary + ", but " + player +
+                       " declined.";
+            }
             if (actionType == "startcarescene") {
                 const std::string actLabel = activity.empty() ? "an affectionate moment" : activity;
                 if (playerIsMain) {
@@ -612,6 +659,7 @@ namespace OStimNet {
         std::string danceTypeStr;
         std::string sceneIdStr;
         std::string leadActorName;
+        std::string targetActorName;
 
         if (paramsJson && paramsJson[0] != '\0') {
             const std::string normalizedParams = NormalizePapyrusJsonLiterals(paramsJson);
@@ -656,6 +704,14 @@ namespace OStimNet {
                     if (rawId != 0) {
                         if (auto* leadActor = RE::TESForm::LookupByID<RE::Actor>(rawId)) {
                             leadActorName = ThreadDataStore::GetActorDisplayName(leadActor, "");
+                        }
+                    }
+                }
+                if (j.contains("targetActorId") && j["targetActorId"].is_number_integer()) {
+                    const auto rawId = static_cast<std::uint32_t>(j["targetActorId"].get<std::int64_t>());
+                    if (rawId != 0) {
+                        if (auto* targetActor = RE::TESForm::LookupByID<RE::Actor>(rawId)) {
+                            targetActorName = ThreadDataStore::GetActorDisplayName(targetActor, "");
                         }
                     }
                 }
@@ -725,7 +781,8 @@ namespace OStimNet {
              actionTypeLower == "startnewsexposteval" ||
              actionTypeLower == "startnewsexafterscan" ||
              actionTypeLower == "startcarescene" ||
-             actionTypeLower == "startdance");
+             actionTypeLower == "startdance" ||
+             actionTypeLower == "startvampirebite");
 
         // Player-in-actors & active-thread check
         int associatedThreadId = -1;
@@ -821,6 +878,10 @@ namespace OStimNet {
                 confirmEnabled = Config::GetSingleton().ConfirmStartDance();
             } else if (actionTypeLower == "changedance") {
                 confirmEnabled = Config::GetSingleton().ConfirmChangeDance();
+            } else if (actionTypeLower == "startvampirebite") {
+                confirmEnabled = Config::GetSingleton().ConfirmStartVampireBite();
+            } else if (actionTypeLower == "changetovampirebite") {
+                confirmEnabled = Config::GetSingleton().ConfirmChangeVampireBite();
             } else if (actionTypeLower == "escalatetosex") {
                 confirmEnabled = Config::GetSingleton().ConfirmEscalateToSex();
             }
@@ -877,7 +938,8 @@ namespace OStimNet {
             threadTypeStr,
             danceTypeStr,
             proposedSceneDesc,
-            leadActorName);
+            leadActorName,
+            targetActorName);
 
         UI::ModalRequest req;
         req.modalType = "generic";

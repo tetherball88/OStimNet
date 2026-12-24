@@ -309,19 +309,25 @@ EndEvent
 Event OnNonSexEvaluationFinished(string eventName, string strArg, float numArg, Form sender)
     TTON_Debug.debug("Received non-sex evaluation finished event with data: " + strArg)
     string evalId = OStimNet.JsonGetString(strArg, "evalId")
+    Form rawEvalBiter = StorageUtil.GetFormValue(none, "TTON_EvalBiter_" + evalId, none)
+    StorageUtil.UnsetFormValue(none, "TTON_EvalBiter_" + evalId)
     int startGen = StorageUtil.GetIntValue(none, "TTON_EvalGen_" + evalId, -1)
+    StorageUtil.UnsetIntValue(none, "TTON_EvalGen_" + evalId)
     if (startGen != -1 && startGen != OStimNet.GetLocationGeneration())
+        StorageUtil.UnsetStringValue(none, "TTON_EvalDanceType_" + evalId)
         TTON_Debug.info("Player moved to another location before non-sex evaluation finished. Canceling scene.")
         FreeParticipantsOnCancelOrReject(strArg)
         return
     endif
     if(numArg == 0.0)
+        StorageUtil.UnsetStringValue(none, "TTON_EvalDanceType_" + evalId)
         Debug.Notification("An error occurred while evaluating the non-sexual scene. Please check the logs for details.")
         TTON_Debug.warn("Non-sex evaluation finished with error.")
         FreeParticipantsOnCancelOrReject(strArg)
         return
     endif
     if(numArg == 2.0)
+        StorageUtil.UnsetStringValue(none, "TTON_EvalDanceType_" + evalId)
         Debug.Notification("LLM decided that one recepient is not willing to participate.")
         TTON_Debug.info("Non-sex evaluation finished: not enough willing participants.")
         FreeParticipantsOnCancelOrReject(strArg)
@@ -342,6 +348,17 @@ Event OnNonSexEvaluationFinished(string eventName, string strArg, float numArg, 
             return
         endif
         TTON_OStimIntegration.StartOStimDancing(main, secondary, intent, initiator, reason, danceType)
+        return
+    endif
+
+    if(activity == "vampirebiting")
+        Actor evalBiter = rawEvalBiter as Actor
+        if(main.Length == 0 || secondary.Length == 0)
+            TTON_Debug.warn("Non-sex evaluation finished (vampire bite): missing main or secondary actors.")
+            FreeParticipantsOnCancelOrReject(strArg)
+            return
+        endif
+        TTON_OStimIntegration.StartOStimVampireBite(main, secondary, evalBiter, intent, initiator, reason)
         return
     endif
 

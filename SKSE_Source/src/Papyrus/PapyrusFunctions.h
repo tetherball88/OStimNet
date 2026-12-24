@@ -197,6 +197,59 @@ static void RegisterLatentFixed(RE::BSScript::IVirtualMachine* vm,
         return RE::BSFixedString(OStimNet::ThreadTypeToString(tt));
     }
 
+    // Papyrus native: Function SetThreadType(int threadID, string threadType) global
+    void SetThreadType(RE::StaticFunctionTag*, int32_t threadID, RE::BSFixedString threadType) {
+        if (threadID < 0) return;
+        OStimNet::ThreadType tt = OStimNet::ThreadTypeFromString(ToLower(threadType.c_str()));
+        if (tt != OStimNet::ThreadType::Unset) {
+            OStimNet::ThreadDataStore::GetSingleton().SetThreadType(threadID, tt);
+        }
+    }
+
+    // Papyrus native: bool Function CanActorsVampireBite(Actor[] akActors, int aiThreadID = -1) global
+    bool CanActorsVampireBite(RE::StaticFunctionTag*, std::vector<RE::Actor*> actors, int32_t threadID) {
+        return OStimNet::SkyrimNetIntegration::CanActorsVampireBite(actors, threadID);
+    }
+
+    // Papyrus native: Actor Function ResolveVampireBiter(Actor[] akActors, Actor akPreferredBiter = None, Actor akFallback = None) global
+    RE::Actor* ResolveVampireBiter(RE::StaticFunctionTag*,
+                                   std::vector<RE::Actor*> actors,
+                                   RE::Actor* preferredBiter,
+                                   RE::Actor* fallbackActor) {
+        std::vector<RE::Actor*> valid;
+        valid.reserve(actors.size());
+        for (RE::Actor* a : actors) {
+            if (a) valid.push_back(a);
+        }
+        if (valid.empty()) return nullptr;
+
+        auto inGroup = [&](RE::Actor* candidate) {
+            if (!candidate) return false;
+            for (RE::Actor* a : valid) {
+                if (a->GetFormID() == candidate->GetFormID()) return true;
+            }
+            return false;
+        };
+
+        const bool unrestricted = OStimNet::ActorUtils::IsUnrestrictedNavigation();
+        if (inGroup(preferredBiter) && (unrestricted || OStimNet::ActorUtils::IsVampire(preferredBiter))) {
+            return preferredBiter;
+        }
+        if (inGroup(fallbackActor) && OStimNet::ActorUtils::IsVampire(fallbackActor)) {
+            return fallbackActor;
+        }
+        for (RE::Actor* a : valid) {
+            if (OStimNet::ActorUtils::IsVampire(a)) {
+                return a;
+            }
+        }
+        if (unrestricted) {
+            if (inGroup(fallbackActor)) return fallbackActor;
+            return valid[0];
+        }
+        return nullptr;
+    }
+
     // Papyrus native: bool Function HasDanceScenes() global
     bool HasDanceScenes(RE::StaticFunctionTag*) {
         if (ONavHasDanceScenes) {
@@ -699,6 +752,12 @@ static void RegisterLatentFixed(RE::BSScript::IVirtualMachine* vm,
                 params.activity       = ToLower(j.value("activity", std::string("")).c_str());
                 params.intent         = ToLower(j.value("intent", std::string("")).c_str());
                 params.danceType      = ToLower(j.value("danceType", std::string("")).c_str());
+                if (j.contains("biterFormId") && j["biterFormId"].is_number_integer()) {
+                    params.biterFormID = static_cast<uint32_t>(j["biterFormId"].get<int64_t>());
+                }
+                if (j.contains("targetFormId") && j["targetFormId"].is_number_integer()) {
+                    params.targetFormID = static_cast<uint32_t>(j["targetFormId"].get<int64_t>());
+                }
                 params.isStart        = readBoolField(j, "isStart", false);
                 params.isGroupJoin    = readBoolField(j, "isGroupJoin", false);
                 params.threadID       = j.value("threadID", -1);
@@ -759,7 +818,10 @@ static void RegisterLatentFixed(RE::BSScript::IVirtualMachine* vm,
         vm->RegisterFunction("EscalateThreadToSexual", "OStimNet", EscalateThreadToSexual);
         vm->RegisterFunction("ClaimThreadWithType", "OStimNet", ClaimThreadWithType);
         vm->RegisterFunction("GetThreadType", "OStimNet", GetThreadType);
+        vm->RegisterFunction("SetThreadType", "OStimNet", SetThreadType);
         vm->RegisterFunction("HasDanceScenes", "OStimNet", HasDanceScenes);
+        vm->RegisterFunction("CanActorsVampireBite", "OStimNet", CanActorsVampireBite);
+        vm->RegisterFunction("ResolveVampireBiter", "OStimNet", ResolveVampireBiter);
         vm->RegisterFunction("OcumApplied", "OStimNet", OcumApplied);
         vm->RegisterFunction("OcumSquirt", "OStimNet", OcumSquirt);
         vm->RegisterFunction("GetSpectatorTarget", "OStimNet", GetSpectatorTarget);

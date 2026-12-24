@@ -106,6 +106,8 @@ struct Config {
     bool ConfirmStartCareScene() const;
     bool ConfirmStartDance() const;
     bool ConfirmChangeDance() const;
+    bool ConfirmStartVampireBite() const;
+    bool ConfirmChangeVampireBite() const;
     bool ConfirmEscalateToSex() const;
 
     /// Player dance duration in seconds (0 = unlimited / open-ended).

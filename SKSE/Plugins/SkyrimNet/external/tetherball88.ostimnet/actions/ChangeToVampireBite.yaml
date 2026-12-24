@@ -1,0 +1,35 @@
+customCategory: TTON_CategoryManage
+name: ChangeToVampireBite
+description: "{{render_template(\"ostimnet_actions/ostimnet_action_change_vampire_bite\")}}"
+questEditorId: TTON_MainController
+scriptName: TTON_Actions
+executionFunctionName: ChangeToVampireBiteExecute
+parameterMapping:
+  - type: speaker
+    name: akActor
+    description: Speaker Actor parameter (triggering entity)
+  - type: dynamic
+    name: biter
+    description: Display name of the vampire participant in the scene who performs the bite (sinks their fangs into target's neck).
+    useNearbyActors: false
+    optional: true
+  - type: dynamic
+    name: target
+    description: Display name of the participant in the scene whose neck is being bitten / fed upon (must differ from biter).
+    useNearbyActors: false
+    optional: true
+  - type: dynamic
+    name: initiator
+    description: Actor's display name who initiated, requested, or offered the vampire bite transition.
+    useNearbyActors: false
+  - type: dynamic
+    name: reasoning
+    description: Describe the vampire bite pose/action being transitioned into right now (including who bites whom and posture) in 1 short sentence.
+enabled: true
+eligibilityRules:
+  - conditions:
+      - decoratorName: is_change_vampire_bite_available
+        arguments:
+          - currentActor
+        comparisonOperator: ==
+        expectedValue: "available"
