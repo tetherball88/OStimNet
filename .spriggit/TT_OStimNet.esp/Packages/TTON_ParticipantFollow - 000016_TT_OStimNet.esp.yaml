@@ -33,11 +33,11 @@ Data:
 - Key: 1
   Value:
     MutagenObjectType: PackageDataFloat
-    Data: 128
+    Data: 96
 - Key: 2
   Value:
     MutagenObjectType: PackageDataFloat
-    Data: 256
+    Data: 140
 - Key: 4
   Value:
     MutagenObjectType: PackageDataBool

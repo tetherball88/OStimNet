@@ -81,7 +81,7 @@ Function MakeParticipantsWalkToFurniture(Actor[] participants, ObjectReference f
             TTON_Debug.debug("Making " + current + " walk to furniture " + furn + " keyword: " + TTON_JData.GetParticipantFurnitureKeyword())
             StorageUtil.SetFormValue(current, "TTON_WalkToFurniture", furn)
             PO3_SKSEFunctions.SetLinkedRef(current, furn, TTON_JData.GetParticipantFurnitureKeyword())
-            ActorUtil.AddPackageOverride(current, TTON_JData.GetParticipantFollowPackage(), 60)
+            ActorUtil.AddPackageOverride(current, TTON_JData.GetParticipantFollowPackage(), 100)
             current.EvaluatePackage()
             SetActorPending(current, true)
         endif
