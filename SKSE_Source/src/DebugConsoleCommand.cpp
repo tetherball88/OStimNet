@@ -2,6 +2,7 @@
 
 #include "DebugConsoleCommand.h"
 
+#include "ActorUtils.h"
 #include "Config.h"
 #include "OVirginityService.h"
 #include "SkyrimNetIntegration.h"
@@ -805,6 +806,12 @@ std::string BuildDiagnosticsText(const std::string& note,
            << " (valid=" << (g_ostimThreadInterface->IsThreadValid(g_ostimThreadInterface->GetPlayerThreadID()) ? "true" : "false") << ")\n";
         os << "  UnrestrictedNavigation:  " << (g_ostimThreadInterface->IsUnrestrictedNavigation() ? "true" : "false") << "\n";
         os << "  IntendedSexOnly:         " << (g_ostimThreadInterface->IsIntendedSexOnly() ? "true" : "false") << "\n";
+        os << "  FutaSettings:            sos=" << (ActorUtils::detail::IsSoSInstalled() ? "1" : "0")
+           << " useSoSSex=" << (ActorUtils::detail::ReadOStimGlobalBool(0xE04, true) ? "1" : "0")
+           << " tng=" << (ActorUtils::detail::IsTNGInstalled() ? "1" : "0")
+           << " useTNGSex=" << (ActorUtils::detail::ReadOStimGlobalBool(0xECC, true) ? "1" : "0")
+           << " futaUseMaleRole=" << (ActorUtils::detail::ReadOStimGlobalBool(0xE48, true) ? "1" : "0")
+           << " effectiveFutaMaleRole=" << (ActorUtils::IsFutaMaleRoleEnabled() ? "true" : "false") << "\n";
     }
 
     const bool onavConnected = (ONavBuildSceneDescription != nullptr);

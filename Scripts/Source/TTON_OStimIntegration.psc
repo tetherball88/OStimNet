@@ -27,6 +27,23 @@ string Function SanitizeRagJsonField(string val) global
     return val
 EndFunction
 
+bool Function IsMaleRoleFemalePair(Actor[] sortedActors) global
+    if(!sortedActors || sortedActors.Length != 2 || !sortedActors[0] || !sortedActors[1])
+        return false
+    endif
+    if(sortedActors[1].GetActorBase().GetSex() != 1 || OActorUtil.HasSchlong(sortedActors[1]))
+        return false
+    endif
+    if(sortedActors[0].GetActorBase().GetSex() == 0)
+        return true
+    endif
+    if(OActorUtil.HasSchlong(sortedActors[0]))
+        GlobalVariable futaMaleRole = Game.GetFormFromFile(0xE48, "OStim.esp") as GlobalVariable
+        return !futaMaleRole || futaMaleRole.GetValue() != 0.0
+    endif
+    return false
+EndFunction
+
 string Function BuildRagParamsJson(string mode, string furn, bool forceFurn, string activity, string intent, bool alreadySorted, bool isStart, bool isGroupJoin, int threadID, string danceType = "") global
     return "{\"mode\":\"" + SanitizeRagJsonField(mode) + "\",\"furniture\":\"" + SanitizeRagJsonField(furn) + "\",\"forceFurn\":" + BoolToJson(forceFurn) + ",\"activity\":\"" + SanitizeRagJsonField(activity) + "\",\"intent\":\"" + SanitizeRagJsonField(intent) + "\",\"danceType\":\"" + SanitizeRagJsonField(danceType) + "\",\"alreadySorted\":" + BoolToJson(alreadySorted) + ",\"isStart\":" + BoolToJson(isStart) + ",\"isGroupJoin\":" + BoolToJson(isGroupJoin) + ",\"threadID\":" + threadID + "}"
 EndFunction
@@ -116,7 +133,7 @@ int function StartOstimSex(Actor[] dom = none, Actor[] sub = none, string intent
         leadActor = dom[0]
     endif
     string newScene = ""
-    bool canUseDefaultUndress = undressMode == "true" && actors.length == 2 && actors[0].GetActorBase().GetSex() == 0 && actors[1].GetActorBase().GetSex() == 1 && OStimNavigator.IsSceneLoaded("OStim2PStandingApartMF")
+    bool canUseDefaultUndress = undressMode == "true" && IsMaleRoleFemalePair(actors) && OStimNavigator.IsSceneLoaded("OStim2PStandingApartMF")
     int ragStartGen = OStimNet.GetLocationGeneration()
 
     if(!furn && canUseDefaultUndress)
@@ -421,7 +438,7 @@ int Function EscalateThreadToSex(int oldThreadID, Actor[] main, Actor[] secondar
     endif
 
     Actor[] sortedActors = OActorUtil.Sort(actors, OActorUtil.EmptyArray())
-    bool canUseDefaultUndress = undressEnabled && undressMode == "true" && sortedActors.Length == 2 && sortedActors[0].GetActorBase().GetSex() == 0 && sortedActors[1].GetActorBase().GetSex() == 1 && OStimNavigator.IsSceneLoaded("OStim2PStandingApartMF")
+    bool canUseDefaultUndress = undressEnabled && undressMode == "true" && IsMaleRoleFemalePair(sortedActors) && OStimNavigator.IsSceneLoaded("OStim2PStandingApartMF")
     Actor leadActor = none
     if(main && main.Length > 0)
         leadActor = main[0]

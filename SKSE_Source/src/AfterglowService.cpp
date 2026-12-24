@@ -1,6 +1,7 @@
 #include "PCH.h"
 
 #include "AfterglowService.h"
+#include "ActorUtils.h"
 #include "Config.h"
 #include "OStimEventListener.h"
 #include "RagSceneSearchService.h"
@@ -29,8 +30,6 @@ constexpr RE::FormID kOStimGlobalEndOnMaleOrgasm       = 0xDF9;
 constexpr RE::FormID kOStimGlobalEndOnFemaleOrgasm     = 0xDFA;
 constexpr RE::FormID kOStimGlobalEndOnAllOrgasm        = 0xDFB;
 constexpr RE::FormID kOStimGlobalSlowMotionOnOrgasm    = 0xDFC;
-constexpr RE::FormID kOStimGlobalUseSoSSex             = 0xE04;
-constexpr RE::FormID kOStimGlobalFutaUseMaleClimax     = 0xE17;
 constexpr RE::FormID kOStimGlobalUseFades              = 0xE19;
 constexpr RE::FormID kOStimGlobalEndOnPlayerOrgasm     = 0xE30;
 constexpr RE::FormID kOStimGlobalEndNPCSceneOnOrgasm   = 0xE31;
@@ -106,8 +105,7 @@ bool AfterglowService::WillOStimEndThreadOnClimax(uint32_t threadID, RE::Actor* 
         if (isPlayer && ReadOStimGlobalBool(kOStimGlobalEndOnPlayerOrgasm, false)) {
             return true;
         }
-        const bool futaMale = ReadOStimGlobalBool(kOStimGlobalUseSoSSex, true) &&
-                              ReadOStimGlobalBool(kOStimGlobalFutaUseMaleClimax, true);
+        const bool futaMale = ActorUtils::IsFutaMaleClimaxEnabled();
         const bool treatsAsMale = !a.isFemale || (a.hasSchlong && futaMale);
         if (treatsAsMale
                 ? ReadOStimGlobalBool(kOStimGlobalEndOnMaleOrgasm, true)
@@ -258,8 +256,7 @@ void AfterglowService::OnClimax(int threadID, const char* sceneID, RE::Actor* ac
             if (isPlayer && cfg.AfterglowOnPlayerClimax()) {
                 triggerMatched = true;
             }
-            const bool futaMale = ReadOStimGlobalBool(kOStimGlobalUseSoSSex, true) &&
-                                  ReadOStimGlobalBool(kOStimGlobalFutaUseMaleClimax, true);
+            const bool futaMale = ActorUtils::IsFutaMaleClimaxEnabled();
             const bool treatsAsMale = !a.isFemale || (a.hasSchlong && futaMale);
             if (treatsAsMale ? cfg.AfterglowOnMaleClimax() : cfg.AfterglowOnFemaleClimax()) {
                 triggerMatched = true;

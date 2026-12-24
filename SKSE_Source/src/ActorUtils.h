@@ -15,6 +15,158 @@ inline bool IsInFactionByEditorID(RE::Actor* actor, const char* editorID) {
     return faction && actor->IsInFaction(faction);
 }
 
+namespace detail {
+
+inline bool ReadOStimGlobalBool(RE::FormID localFormID, bool defaultVal) {
+    if (auto* dh = RE::TESDataHandler::GetSingleton()) {
+        if (auto* global = dh->LookupForm<RE::TESGlobal>(localFormID, "OStim.esp")) {
+            return global->value != 0.0f;
+        }
+    }
+    return defaultVal;
+}
+
+inline bool IsSoSInstalled() {
+    auto* dh = RE::TESDataHandler::GetSingleton();
+    return dh && dh->GetLoadedModIndex("Schlongs of Skyrim.esp").has_value();
+}
+
+inline bool IsTNGInstalled() {
+    auto* dh = RE::TESDataHandler::GetSingleton();
+    return dh && (dh->GetLoadedLightModIndex("TheNewGentleman.esp").has_value() ||
+                  dh->GetLoadedModIndex("TheNewGentleman.esp").has_value());
+}
+
+}  // namespace detail
+
+/// Returns true when OStim has SoS or TNG custom genital gender detection active
+/// (mirrors OStim's OSexIntegrationMCM.psc: (SoSInstalled && UseSoSSex) || (TNGInstalled && UseTNGSex)).
+inline bool IsCustomGenitalSexEnabled() {
+    const bool sosActive = detail::IsSoSInstalled() && detail::ReadOStimGlobalBool(0xE04, true);
+    const bool tngActive = detail::IsTNGInstalled() && detail::ReadOStimGlobalBool(0xECC, true);
+    return sosActive || tngActive;
+}
+
+/// Returns true when OStim's "Futas use male role" (OStim.esp 0xE48) is active for SoS or TNG.
+inline bool IsFutaMaleRoleEnabled() {
+    return IsCustomGenitalSexEnabled() && detail::ReadOStimGlobalBool(0xE48, true);
+}
+
+/// Returns true when OStim's "Futas use male climax" (OStim.esp 0xE17) is active for SoS or TNG.
+inline bool IsFutaMaleClimaxEnabled() {
+    return IsCustomGenitalSexEnabled() && detail::ReadOStimGlobalBool(0xE17, true);
+}
+
+/// Returns true if the actor has a real schlong, working BOTH before and during an OStim thread.
+/// Mirrors OStim's CompatibilityTable::hasSchlong (OSchlongifiedFaction, SoS minus no-schlong
+/// addons, TNG gentified/ungentified, and fallback to base male sex).
+inline bool HasSchlong(RE::Actor* actor) {
+    if (!actor) return false;
+    auto* dh = RE::TESDataHandler::GetSingleton();
+
+    // 1. Active OStim thread temporary schlongified faction (OStim.esp 0xE9C)
+    if (dh) {
+        if (auto* schlongFaction = dh->LookupForm<RE::TESFaction>(0xE9C, "OStim.esp")) {
+            if (actor->IsInFaction(schlongFaction)) {
+                return true;
+            }
+        }
+    }
+
+    auto* base = actor->GetActorBase();
+    const bool isMale = base && (base->GetSex() == RE::SEX::kMale);
+
+    // 2. Schlongs of Skyrim (when installed and OStim useSoSSex 0xE04 is enabled)
+    if (dh && detail::IsSoSInstalled() && detail::ReadOStimGlobalBool(0xE04, true)) {
+        auto* sosFaction = dh->LookupForm<RE::TESFaction>(0x00AFF8, "Schlongs of Skyrim.esp");
+        if (!sosFaction || !actor->IsInFaction(sosFaction)) {
+            return false;
+        }
+        if (auto* noFuta = dh->LookupForm<RE::TESFaction>(0x000D63, "SOS - No Futanari Schlong - Addon.esp")) {
+            if (actor->IsInFaction(noFuta)) return false;
+        }
+        if (auto* noFutaEsl = dh->LookupForm<RE::TESFaction>(0x000801, "SOS - No Futanari Schlong - Addon ESL.esp")) {
+            if (actor->IsInFaction(noFutaEsl)) return false;
+        }
+        if (dh->GetLoadedModIndex("SOS - Pubic Hair for Females Addon.esp").has_value()) {
+            static constexpr RE::FormID kPubicHairFactions[] = {
+                0x000836, 0x00087D, 0x0008C4, 0x000954, 0x000959, 0x0009A1,
+                0x0009EA, 0x000A1F, 0x000A20, 0x000A63, 0x000AA0, 0x000D63
+            };
+            for (RE::FormID fid : kPubicHairFactions) {
+                if (auto* f = dh->LookupForm<RE::TESFaction>(fid, "SOS - Pubic Hair for Females Addon.esp")) {
+                    if (actor->IsInFaction(f)) return false;
+                }
+            }
+        }
+        if (dh->GetLoadedLightModIndex("SOS - Female Pubics.esp").has_value()) {
+            static constexpr RE::FormID kFemalePubicsFactions[] = {
+                0x000802, 0x000849, 0x000890, 0x0008D7, 0x00091E, 0x000965,
+                0x0009AC, 0x0009F3, 0x000A3A, 0x000A83, 0x000B02, 0x000D63
+            };
+            for (RE::FormID fid : kFemalePubicsFactions) {
+                if (auto* f = dh->LookupForm<RE::TESFaction>(fid, "SOS - Female Pubics.esp")) {
+                    if (actor->IsInFaction(f)) return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    // 3. The New Gentleman (when installed and OStim useTNGSex 0xECC is enabled)
+    // TNG_Gentified (0xE00) and TNG_Ungentified (0xE01) are RE::BGSListForm (formlists),
+    // matching OStim's CompatibilityTable (GameList::contains checks actor, actorBase, and race).
+    if (dh && detail::IsTNGInstalled() && detail::ReadOStimGlobalBool(0xECC, true)) {
+        auto* race = actor->GetRace();
+        auto listContainsActor = [actor, base, race](RE::BGSListForm* list) -> bool {
+            if (!list) return false;
+            return list->HasForm(actor) ||
+                   (base && list->HasForm(base)) ||
+                   (race && list->HasForm(race));
+        };
+        if (isMale) {
+            auto* ungentified = dh->LookupForm<RE::BGSListForm>(0xE01, "TheNewGentleman.esp");
+            return !listContainsActor(ungentified);
+        } else {
+            auto* gentified = dh->LookupForm<RE::BGSListForm>(0xE00, "TheNewGentleman.esp");
+            return listContainsActor(gentified);
+        }
+    }
+
+    return isMale;
+}
+
+/// Returns true if the actor is female with a real schlong (futa).
+inline bool IsFuta(RE::Actor* actor) {
+    if (!actor) return false;
+    auto* base = actor->GetActorBase();
+    return base && (base->GetSex() == RE::SEX::kFemale) && HasSchlong(actor);
+}
+
+/// Returns true if the actor can occupy OStim's male slot (base male, or futa with futaUseMaleRole).
+inline bool CanTakeMaleRole(RE::Actor* actor) {
+    if (!actor) return false;
+    auto* base = actor->GetActorBase();
+    if (!base) return false;
+    if (base->GetSex() == RE::SEX::kMale) return true;
+    return base->GetSex() == RE::SEX::kFemale && HasSchlong(actor) && IsFutaMaleRoleEnabled();
+}
+
+/// Returns true if a 2-actor group forms a male-role + female-role pair compatible with
+/// MF scenes such as OStim2PStandingApartMF (either male + female, or futa-in-male-role + female).
+inline bool IsMaleRoleFemalePair(const std::vector<uint32_t>& participantFIDs) {
+    if (participantFIDs.size() != 2) return false;
+    RE::Actor* a0 = RE::TESForm::LookupByID<RE::Actor>(participantFIDs[0]);
+    RE::Actor* a1 = RE::TESForm::LookupByID<RE::Actor>(participantFIDs[1]);
+    if (!a0 || !a1) return false;
+    auto isNonSchlongFemale = [](RE::Actor* a) {
+        auto* base = a->GetActorBase();
+        return base && (base->GetSex() == RE::SEX::kFemale) && !HasSchlong(a);
+    };
+    return (CanTakeMaleRole(a0) && isNonSchlongFemale(a1)) ||
+           (CanTakeMaleRole(a1) && isNonSchlongFemale(a0));
+}
+
 /// Returns true (and trace-logs) if actor is blocked from starting a new encounter
 /// because they are already in SexLabAnimatingFaction, OStimActorCountFaction, or TTON_OStimPending.
 inline bool IsBlockedForNewEncounter(RE::Actor* actor, const char* decoratorName) {

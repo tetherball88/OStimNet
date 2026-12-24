@@ -398,17 +398,7 @@ std::vector<RoleCombination> BuildRoleCombinations(
 }
 
 bool IsMaleFemalePair(const std::vector<uint32_t>& participantFIDs) {
-    if (participantFIDs.size() != 2) return false;
-    bool hasMale   = false;
-    bool hasFemale = false;
-    for (uint32_t fid : participantFIDs) {
-        auto* actor = RE::TESForm::LookupByID<RE::Actor>(fid);
-        auto* base  = actor ? actor->GetActorBase() : nullptr;
-        if (!base) return false;
-        if (base->GetSex() == RE::SEX::kMale)        hasMale   = true;
-        else if (base->GetSex() == RE::SEX::kFemale) hasFemale = true;
-    }
-    return hasMale && hasFemale;
+    return ActorUtils::IsMaleRoleFemalePair(participantFIDs);
 }
 
 bool IsActorWearingBodyOrPelvisClothes(RE::Actor* actor) {

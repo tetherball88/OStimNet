@@ -89,8 +89,7 @@ void ReturnLatentString(
 }
 
 bool IsActorSchlongified(RE::Actor* actor) {
-    if (!actor) return false;
-    return ActorUtils::IsInFactionByEditorID(actor, "OSchlongifiedFaction");
+    return ActorUtils::HasSchlong(actor);
 }
 
 std::string ResolveActorSexLabel(RE::Actor* actor, bool& outIsMale, bool& outHasPenis) {
@@ -101,16 +100,42 @@ std::string ResolveActorSexLabel(RE::Actor* actor, bool& outIsMale, bool& outHas
         outIsMale = (base->GetSex() == RE::SEX::kMale);
     }
     bool schlong = IsActorSchlongified(actor);
-    outHasPenis  = outIsMale || schlong;
+    outHasPenis  = schlong;
     if (outIsMale) return "male";
     return schlong ? "futa" : "female";
 }
 
 std::string DescribeAnatomyForPrompt(const std::string& sexLabel) {
     if (sexLabel == "male") return "male (has cock, no vagina)";
-    if (sexLabel == "futa") return "futa (has cock, pussy, and breasts)";
+    if (sexLabel == "futa") {
+        if (ActorUtils::IsFutaMaleRoleEnabled()) {
+            return "futa female (has cock, pussy, and breasts; can take male/straight penetrating or female roles)";
+        }
+        return "futa female (has cock, pussy, and breasts)";
+    }
     if (sexLabel == "female") return "female (has pussy and breasts, no cock)";
     return sexLabel;
+}
+
+bool ComputeIsFemDom(RE::Actor* leadMain, const std::vector<RE::Actor*>& allParticipants) {
+    if (!leadMain) return false;
+    auto* base = leadMain->GetActorBase();
+    if (!base || base->GetSex() != RE::SEX::kFemale) return false;
+    // A futa in male role dominating non-schlonged female partner(s) occupies Slot 0 (standard dom),
+    // not Slot 1 (femdom). Only treat as femdom when the leading female is not the sole male-role actor.
+    if (ActorUtils::HasSchlong(leadMain) && ActorUtils::IsFutaMaleRoleEnabled()) {
+        bool otherHasSchlong = false;
+        for (RE::Actor* p : allParticipants) {
+            if (p && p != leadMain && ActorUtils::HasSchlong(p)) {
+                otherHasSchlong = true;
+                break;
+            }
+        }
+        if (!otherHasSchlong) {
+            return false;
+        }
+    }
+    return true;
 }
 
 // Collapses whitespace/newlines into single spaces for Jev `[ criteria ]` lines (`key: desc`).
@@ -915,9 +940,6 @@ RE::BSScript::LatentStatus RagSceneSearchService::SearchSceneLatent(
         if (m) mainFIDs.insert(m->GetFormID());
     }
 
-    const bool useIntendedSex = !g_ostimThreadInterface ||
-        (!g_ostimThreadInterface->IsUnrestrictedNavigation() && g_ostimThreadInterface->IsIntendedSexOnly());
-
     std::vector<SlotSnapshot> slots;
     slots.reserve(params.actors.size());
     auto* player = RE::PlayerCharacter::GetSingleton();
@@ -933,7 +955,8 @@ RE::BSScript::LatentStatus RagSceneSearchService::SearchSceneLatent(
         bool isMale = false, hasPenis = false;
         snap.sexLabel    = ResolveActorSexLabel(actor, isMale, hasPenis);
         snap.isMain      = mainFIDs.count(snap.formID) > 0;
-        snap.rank        = isMale ? 0 : ((!useIntendedSex && hasPenis) ? 1 : 2);
+        // Match OStim ActorUtil::sort: schlonged actors (males & futas) always sort before non-schlonged actors.
+        snap.rank        = hasPenis ? 0 : 1;
         slots.push_back(std::move(snap));
     }
 
@@ -959,8 +982,8 @@ RE::BSScript::LatentStatus RagSceneSearchService::SearchSceneLatent(
     bool                     isFemDom         = false;
 
     const uint32_t initiatorFID = params.initiator ? params.initiator->GetFormID() : 0;
-    if (!params.mainActors.empty() && params.mainActors[0] && params.mainActors[0]->GetActorBase()) {
-        isFemDom = (params.mainActors[0]->GetActorBase()->GetSex() == RE::SEX::kFemale);
+    if (!params.mainActors.empty() && params.mainActors[0]) {
+        isFemDom = ComputeIsFemDom(params.mainActors[0], params.actors);
     }
 
     std::vector<std::pair<std::string, std::string>> nameAndSex;
@@ -1137,9 +1160,6 @@ void RagSceneSearchService::PrefetchPostUndressScene(
         if (m) mainFIDs.insert(m->GetFormID());
     }
 
-    const bool useIntendedSex = !g_ostimThreadInterface ||
-        (!g_ostimThreadInterface->IsUnrestrictedNavigation() && g_ostimThreadInterface->IsIntendedSexOnly());
-
     std::vector<SlotSnapshot> slots;
     auto* player = RE::PlayerCharacter::GetSingleton();
     for (size_t i = 0; i < actors.size(); ++i) {
@@ -1152,7 +1172,8 @@ void RagSceneSearchService::PrefetchPostUndressScene(
         bool isMale = false, hasPenis = false;
         snap.sexLabel    = ResolveActorSexLabel(a, isMale, hasPenis);
         snap.isMain      = mainFIDs.count(snap.formID) > 0;
-        snap.rank        = isMale ? 0 : ((!useIntendedSex && hasPenis) ? 1 : 2);
+        // Match OStim ActorUtil::sort: schlonged actors (males & futas) always sort before non-schlonged actors.
+        snap.rank        = hasPenis ? 0 : 1;
         slots.push_back(std::move(snap));
     }
     if (slots.size() > 1) {
@@ -1287,8 +1308,8 @@ RE::BSScript::LatentStatus RagSceneSearchService::ConsumePostUndressSceneLatent(
     auto mainActors = ThreadDataStore::GetSingleton().GetMainActors(threadID);
     bool isFemDom   = false;
     std::vector<int> dominantSlots;
-    if (!mainActors.empty() && mainActors[0] && mainActors[0]->GetActorBase()) {
-        isFemDom = (mainActors[0]->GetActorBase()->GetSex() == RE::SEX::kFemale);
+    if (!mainActors.empty() && mainActors[0]) {
+        isFemDom = ComputeIsFemDom(mainActors[0], sortedActors);
         for (size_t i = 0; i < slotFormIDs.size(); ++i) {
             for (RE::Actor* m : mainActors) {
                 if (m && m->GetFormID() == slotFormIDs[i]) {
@@ -1455,9 +1476,17 @@ void RagSceneSearchService::SearchAfterglowSceneAsync(
     slotFormIDs.reserve(actorCount);
     slotNames.reserve(actorCount);
 
+    std::vector<RE::Actor*> threadActorPtrs;
+    threadActorPtrs.reserve(actorCount);
+    for (uint32_t i = 0; i < actorCount; ++i) {
+        if (RE::Actor* a = RE::TESForm::LookupByID<RE::Actor>(actorBuf[i].formID)) {
+            threadActorPtrs.push_back(a);
+        }
+    }
+
     bool isFemDom = false;
-    if (!mainActors.empty() && mainActors[0] && mainActors[0]->GetActorBase()) {
-        isFemDom = (mainActors[0]->GetActorBase()->GetSex() == RE::SEX::kFemale);
+    if (!mainActors.empty() && mainActors[0]) {
+        isFemDom = ComputeIsFemDom(mainActors[0], threadActorPtrs);
     }
 
     for (uint32_t i = 0; i < actorCount; ++i) {

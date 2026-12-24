@@ -1200,19 +1200,7 @@ static bool EvaluatePreStartSexualSceneImpl(const std::vector<RE::FormID>& parti
         if (playerRef && playerRef->GetFormID() == fid) hasPlayer = true;
     }
 
-    bool isMaleFemalePair = false;
-    if (participantFormIDs.size() == 2) {
-        bool hasMale = false;
-        bool hasFemale = false;
-        for (RE::FormID fid : participantFormIDs) {
-            auto* a = RE::TESForm::LookupByID<RE::Actor>(fid);
-            auto* base = a ? a->GetActorBase() : nullptr;
-            if (!base) continue;
-            if (base->GetSex() == RE::SEX::kMale)        hasMale   = true;
-            else if (base->GetSex() == RE::SEX::kFemale) hasFemale = true;
-        }
-        isMaleFemalePair = hasMale && hasFemale;
-    }
+    bool isMaleFemalePair = OStimNet::ActorUtils::IsMaleRoleFemalePair(participantFormIDs);
 
     bool askUndress = (hasPlayer
         ? OStimNet::Config::GetSingleton().EnableUndressingPlayer()
