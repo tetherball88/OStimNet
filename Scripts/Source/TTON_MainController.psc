@@ -311,6 +311,8 @@ Event OnNonSexEvaluationFinished(string eventName, string strArg, float numArg, 
     string evalId = OStimNet.JsonGetString(strArg, "evalId")
     Form rawEvalBiter = StorageUtil.GetFormValue(none, "TTON_EvalBiter_" + evalId, none)
     StorageUtil.UnsetFormValue(none, "TTON_EvalBiter_" + evalId)
+    int skippedAggModal = StorageUtil.GetIntValue(none, "TTON_EvalSkippedAggModal_" + evalId, 0)
+    StorageUtil.UnsetIntValue(none, "TTON_EvalSkippedAggModal_" + evalId)
     int startGen = StorageUtil.GetIntValue(none, "TTON_EvalGen_" + evalId, -1)
     StorageUtil.UnsetIntValue(none, "TTON_EvalGen_" + evalId)
     if (startGen != -1 && startGen != OStimNet.GetLocationGeneration())
@@ -357,6 +359,33 @@ Event OnNonSexEvaluationFinished(string eventName, string strArg, float numArg, 
             TTON_Debug.warn("Non-sex evaluation finished (vampire bite): missing main or secondary actors.")
             FreeParticipantsOnCancelOrReject(strArg)
             return
+        endif
+        if(skippedAggModal == 1 && intent != "aggressive")
+            Actor[] allVampActors = PapyrusUtil.MergeActorArray(main, secondary, true)
+            Actor resolvedBiter = OStimNet.ResolveVampireBiter(allVampActors, evalBiter, initiator)
+            Actor resolvedTarget = none
+            int vIdx = 0
+            while(vIdx < allVampActors.Length && !resolvedTarget)
+                if(allVampActors[vIdx] && allVampActors[vIdx] != resolvedBiter)
+                    resolvedTarget = allVampActors[vIdx]
+                endif
+                vIdx += 1
+            endwhile
+            int bFid = 0
+            if(resolvedBiter)
+                bFid = resolvedBiter.GetFormID()
+            endif
+            int tFid = 0
+            if(resolvedTarget)
+                tFid = resolvedTarget.GetFormID()
+            endif
+            string postEvalJson = "{ \"activity\": \"vampirebiting\", \"intent\": \"" + intent + "\", \"isSexual\": false, \"threadType\": \"care\", \"leadActorId\": " + bFid + ", \"targetActorId\": " + tFid + " }"
+            int modalRes = OStimNet.ShowConfirmationModal("StartVampireBite", main, secondary, postEvalJson)
+            if(modalRes == -1 || modalRes == 1 || modalRes == 2)
+                TTON_Debug.warn("StartVampireBite post-eval modal declined or failed after intent downgrade (code=" + modalRes + ").")
+                FreeParticipantsOnCancelOrReject(strArg)
+                return
+            endif
         endif
         TTON_OStimIntegration.StartOStimVampireBite(main, secondary, evalBiter, intent, initiator, reason)
         return

@@ -1066,11 +1066,10 @@ RE::BSScript::LatentStatus RagSceneSearchService::SearchSceneLatent(
         participantsJson.push_back(std::move(pObj));
     }
 
-    // If biterSlot wasn't explicitly resolved in vampire_bite_* modes and requirement checks are active,
-    // infer the sole vampire participant as the biter when unambiguous.
+    // If biterSlot wasn't explicitly resolved in vampire_bite_* modes, infer the sole real vampire
+    // participant as the biter when unambiguous (even if OStim UnrestrictedNavigation is enabled).
     if (biterSlot < 0 &&
-        (params.mode == "vampire_bite_nonsexual" || params.mode == "vampire_bite_sexual") &&
-        !ActorUtils::IsUnrestrictedNavigation()) {
+        (params.mode == "vampire_bite_nonsexual" || params.mode == "vampire_bite_sexual")) {
         int soleVampSlot = -1;
         int vampCount = 0;
         for (size_t i = 0; i < slots.size(); ++i) {

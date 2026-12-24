@@ -231,21 +231,34 @@ static void RegisterLatentFixed(RE::BSScript::IVirtualMachine* vm,
             return false;
         };
 
-        const bool unrestricted = OStimNet::ActorUtils::IsUnrestrictedNavigation();
-        if (inGroup(preferredBiter) && (unrestricted || OStimNet::ActorUtils::IsVampire(preferredBiter))) {
-            return preferredBiter;
+        int sharedThreadID = OStimNet::ThreadDataStore::GetSingleton().GetActorThreadID(valid[0]->GetFormID());
+        if (sharedThreadID >= 0) {
+            for (size_t i = 1; i < valid.size(); ++i) {
+                if (OStimNet::ThreadDataStore::GetSingleton().GetActorThreadID(valid[i]->GetFormID()) != sharedThreadID) {
+                    sharedThreadID = -1;
+                    break;
+                }
+            }
         }
-        if (inGroup(fallbackActor) && OStimNet::ActorUtils::IsVampire(fallbackActor)) {
+
+        auto canActAsBiter = [&](RE::Actor* candidate) {
+            return inGroup(candidate) &&
+                   OStimNet::ActorUtils::IsVampire(candidate) &&
+                   OStimNet::SkyrimNetIntegration::CanActorsVampireBite(valid, sharedThreadID, candidate);
+        };
+
+        // If the caller explicitly specified a real vampire participant as preferredBiter,
+        // verify directional scene compatibility and never silently invert to a different vampire.
+        if (inGroup(preferredBiter) && OStimNet::ActorUtils::IsVampire(preferredBiter)) {
+            return canActAsBiter(preferredBiter) ? preferredBiter : nullptr;
+        }
+        if (canActAsBiter(fallbackActor)) {
             return fallbackActor;
         }
         for (RE::Actor* a : valid) {
-            if (OStimNet::ActorUtils::IsVampire(a)) {
+            if (canActAsBiter(a)) {
                 return a;
             }
-        }
-        if (unrestricted) {
-            if (inGroup(fallbackActor)) return fallbackActor;
-            return valid[0];
         }
         return nullptr;
     }

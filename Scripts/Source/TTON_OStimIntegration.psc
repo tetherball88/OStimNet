@@ -790,6 +790,59 @@ string Function SearchOStimVampireBiteChange(Actor akActor, Actor biter = none, 
     return OStimNet.SearchSceneRAG(actors, mainActors, effectiveRequestor, changeParams, reasoning)
 EndFunction
 
+; Transitions an ongoing Dance thread into a non-sexual Vampire Bite Care thread via continuation
+; restart so nonSexualDuration stopTimer and head/face stripping apply cleanly while preserving timeline.
+int Function TransitionDanceToVampireBite(int oldThreadID, string targetSceneId) global
+    if(oldThreadID == -1 || targetSceneId == "" || !OThread.IsRunning(oldThreadID))
+        return -1
+    endif
+    Actor[] currentActors = OThread.GetActors(oldThreadID)
+    if(!currentActors || currentActors.Length < 2)
+        return -1
+    endif
+
+    string intent = OStimNet.GetThreadIntent(oldThreadID)
+    if(intent == "")
+        intent = "lustful"
+    endif
+    Actor[] main = OStimNet.GetMainActors(oldThreadID)
+    Actor[] secondary = OStimNet.GetSecondaryActors(oldThreadID)
+    if(!main || main.Length == 0)
+        main = OActorUtil.ToArray(currentActors[0])
+        secondary = PapyrusUtil.RemoveActor(currentActors, currentActors[0])
+    elseif(!secondary || secondary.Length == 0)
+        secondary = PapyrusUtil.GetDiffActor(currentActors, main, false, false)
+    endif
+    ObjectReference furnRef = OThread.GetFurniture(oldThreadID)
+
+    OStimNet.SetContinuationOverrideWithType(oldThreadID, intent, "care", main, secondary)
+    OStimNet.SetThreadContinuation(oldThreadID, true)
+    OThread.Stop(oldThreadID)
+    int waitSteps = 0
+    Utility.Wait(0.1)
+    while(OThread.IsRunning(oldThreadID) && waitSteps < 20)
+        Utility.Wait(0.1)
+        waitSteps += 1
+    endwhile
+    Utility.Wait(0.2)
+
+    int builderID = OThreadBuilder.create(currentActors)
+    if(furnRef)
+        OThreadBuilder.SetFurniture(builderID, furnRef)
+    else
+        OThreadBuilder.NoFurniture(builderID)
+    endif
+    OThreadBuilder.SetDuration(builderID, SkyrimNetApi.GetConfigInt("Plugin_OStimNet", "tton.settings.nonSexualDuration", 20) as float)
+    OThreadBuilder.NoAutoMode(builderID)
+    OThreadBuilder.NoPlayerControl(builderID)
+    OThreadBuilder.SetStartingAnimation(builderID, targetSceneId)
+
+    int claimToken = OStimNet.ClaimThreadWithType(intent, "care", main, secondary)
+    int newThreadID = OThreadBuilder.Start(builderID)
+    OStimNet.ConfirmThread(claimToken, newThreadID)
+    return newThreadID
+EndFunction
+
 ; Changes the animation scene of an ongoing OStim scene via RAG
 Function OStimChangeScene(Actor akActor, string intent, Actor requestor = none, string reasoning = "", string danceType = "") global
     int ThreadID = OActor.GetSceneID(akActor)

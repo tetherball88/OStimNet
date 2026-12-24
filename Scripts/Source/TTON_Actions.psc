@@ -108,12 +108,12 @@ Function StartCareSceneExecute(Actor akActor, Actor participant1, string activit
         return
     endif
 
-    ; When player is secondary it means npc is initiating the care scene,
-    ; in that case we can directly start the scene
-    ; since player confirmation already happened in the modal.
+    ; When one participant is the player (confirmed via modal) and the other is the speaking NPC
+    ; (who committed by triggering StartCareScene), start non-transactional scenes directly.
     ; Transactional scenes still run evaluation to assign recipient (main) vs provider (secondary) roles.
-    if(secondary == player && intent != "transactional")
-        TTON_OStimIntegration.StartOStimCaring(main, secondary, activity, intent, none, none, reasoning)
+    bool isPlayerCarePair = (akActor == player || participant1 == player)
+    if(isPlayerCarePair && intent != "transactional")
+        TTON_OStimIntegration.StartOStimCaring(main, secondary, activity, intent, main, secondary, reasoning)
     else
         Debug.Notification("Finalizing care scene details before starting the scene...")
         string evalId = "eval_" + Utility.RandomInt(0, 999999)
@@ -180,8 +180,9 @@ Function StartDanceActionExecute(Actor akActor, Actor participant1, string inten
     endif
 
     Actor player = TTON_JData.GetPlayer()
-    ; Solo dance or 2-person dance where player is the sole responder (already confirmed in modal): start immediately.
-    if(actors.Length == 1 || (actors.Length == 2 && secondaryActors.Length == 1 && secondaryActors[0] == player && intent != "transactional"))
+    bool isPlayerDancePair = (actors.Length == 2 && (akActor == player || participant1 == player))
+    ; Solo dance or 2-person player+speaker dance (both confirmed): start non-transactional dances immediately.
+    if(actors.Length == 1 || (isPlayerDancePair && intent != "transactional"))
         TTON_OStimIntegration.StartOStimDancing(mainActors, secondaryActors, intent, effectiveInitiator, reasoning, danceType)
     else
         Debug.Notification("Finalizing dance scene details before starting...")
@@ -359,7 +360,8 @@ Function StartVampireBiteExecute(Actor akActor, Actor biter, Actor target, strin
         return
     endif
 
-    if(secondary == player && intent != "transactional" && ((intent != "dom" && intent != "aggressive") || effectiveBiter == main))
+    bool isPlayerBitePair = (akActor == player || partner == player)
+    if(isPlayerBitePair && (intent == "platonic" || intent == "romantic" || intent == "lustful"))
         TTON_OStimIntegration.StartOStimVampireBite(OActorUtil.ToArray(main), OActorUtil.ToArray(secondary), effectiveBiter, intent, effectiveInitiator, reasoning)
     else
         Debug.Notification("Finalizing vampire bite scene details before starting...")
@@ -367,6 +369,9 @@ Function StartVampireBiteExecute(Actor akActor, Actor biter, Actor target, strin
         int startGen = OStimNet.GetLocationGeneration()
         StorageUtil.SetIntValue(none, "TTON_EvalGen_" + evalId, startGen)
         StorageUtil.SetFormValue(none, "TTON_EvalBiter_" + evalId, effectiveBiter)
+        if(result == 5)
+            StorageUtil.SetIntValue(none, "TTON_EvalSkippedAggModal_" + evalId, 1)
+        endif
         OStimNet.EvaluateNonSexualScene(actors, "vampirebiting", intent, effectiveInitiator, evalId, reasoning)
     endif
 EndFunction
@@ -457,7 +462,8 @@ Function ChangeToVampireBiteExecute(Actor akActor, Actor biter, Actor target, Ac
     endif
 
     Actor[] secondaryActors = PapyrusUtil.RemoveActor(allActors, akActor)
-    string json = "{ \"isSexual\": " + isSexJson + ", \"threadType\": \"" + SanitizeJsonString(threadType) + "\", \"activity\": \"vampirebiting\", \"sceneId\": \"" + SanitizeJsonString(proposedSceneId) + "\", \"leadActorId\": " + effectiveBiter.GetFormID() + ", \"targetActorId\": " + targetFid + " }"
+    string liveIntent = OStimNet.GetThreadIntent(ThreadID)
+    string json = "{ \"isSexual\": " + isSexJson + ", \"threadType\": \"" + SanitizeJsonString(threadType) + "\", \"intent\": \"" + SanitizeJsonString(liveIntent) + "\", \"activity\": \"vampirebiting\", \"sceneId\": \"" + SanitizeJsonString(proposedSceneId) + "\", \"leadActorId\": " + effectiveBiter.GetFormID() + ", \"targetActorId\": " + targetFid + " }"
     int result = OStimNet.ShowConfirmationModal("ChangeToVampireBite", OActorUtil.ToArray(akActor), secondaryActors, json)
     if(result == -1 || result == 1 || result == 2)
         TTON_Debug.warn("ChangeToVampireBite declined or failed modal (code=" + result + ").")
@@ -468,10 +474,11 @@ Function ChangeToVampireBiteExecute(Actor akActor, Actor biter, Actor target, Ac
         return
     endif
 
-    ; If transitioning a Dance thread into a non-sexual vampire bite, promote threadType to "care"
-    ; before warping so DanceRestrictNavigation does not bounce the animation back to the last dance.
+    ; Dance threads lack Care's nonSexualDuration stopTimer and carry NO_UNDRESSING; restart seamlessly
+    ; via continuation override into a Care thread so duration, slot stripping, and timeline stay intact.
     if(threadType == "dance")
-        OStimNet.SetThreadType(ThreadID, "care")
+        TTON_OStimIntegration.TransitionDanceToVampireBite(ThreadID, proposedSceneId)
+        return
     endif
 
     OThread.WarpTo(ThreadID, proposedSceneId, 5)

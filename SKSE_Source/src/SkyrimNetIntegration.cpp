@@ -160,33 +160,39 @@ bool HasInstalledVampireBiteScenes(bool allowSexual, bool allowNonSexual) {
     return false;
 }
 
-bool CanPairVampireBitePreStart(RE::Actor* a, RE::Actor* b) {
-    if (!a || !b || a == b || a->IsChild() || b->IsChild()) return false;
-    if (!OStimNet::ActorUtils::IsUnrestrictedNavigation() &&
-        !OStimNet::ActorUtils::IsVampire(a) && !OStimNet::ActorUtils::IsVampire(b)) {
-        return false;
-    }
-    const uint32_t fids[2] = {a->GetFormID(), b->GetFormID()};
+bool CanPairVampireBiteDirection(RE::Actor* biter, RE::Actor* target) {
+    if (!biter || !target || biter == target || biter->IsChild() || target->IsChild()) return false;
+    if (!OStimNet::ActorUtils::IsVampire(biter)) return false;
+
+    const uint32_t fids[2] = {biter->GetFormID(), target->GetFormID()};
     const bool allowSF = OStimNet::Config::GetSingleton().AllowSpawnedFurniture();
     if (ONavHasCompatibleVampireBiteScene) {
         return ONavHasCompatibleVampireBiteScene(
             fids, 2, /*sortActorsForOStim=*/true, "none", /*inferThreadFurniture=*/false,
-            /*allowSexual=*/false, /*allowNonSexual=*/true, allowSF, "");
+            /*allowSexual=*/false, /*allowNonSexual=*/true, allowSF, "",
+            biter->GetFormID(), target->GetFormID());
     }
     if (ONavGetSetupActions) {
         const char* raw = ONavGetSetupActions(fids, 2, "none", "");
         if (raw && std::string_view(raw).find("\"vampirebiting\"") != std::string_view::npos) {
             return true;
         }
-        const uint32_t swapped[2] = {b->GetFormID(), a->GetFormID()};
+        const uint32_t swapped[2] = {target->GetFormID(), biter->GetFormID()};
         const char* rawSwapped = ONavGetSetupActions(swapped, 2, "none", "");
         return rawSwapped && std::string_view(rawSwapped).find("\"vampirebiting\"") != std::string_view::npos;
     }
     return false;
 }
 
-bool CanThreadVampireBite(int threadID) {
+bool CanPairVampireBitePreStart(RE::Actor* a, RE::Actor* b) {
+    if (!a || !b || a == b || a->IsChild() || b->IsChild()) return false;
+    return CanPairVampireBiteDirection(a, b) || CanPairVampireBiteDirection(b, a);
+}
+
+bool CanThreadVampireBite(int threadID, uint32_t requiredBiterFID = 0, uint32_t requiredTargetFID = 0) {
     if (threadID < 0) return false;
+    if (requiredBiterFID != 0 && requiredBiterFID == requiredTargetFID) return false;
+
     auto& store = OStimNet::ThreadDataStore::GetSingleton();
     const ThreadType tt = store.GetThreadType(threadID);
     if (tt == ThreadType::Unset || store.IsUndressing(threadID)) return false;
@@ -208,16 +214,28 @@ bool CanThreadVampireBite(int threadID) {
     }
     if (fids.size() < 2) return false;
 
-    if (!OStimNet::ActorUtils::IsUnrestrictedNavigation()) {
-        bool anyVampire = false;
+    auto containsFID = [&](uint32_t fid) {
+        return std::find(fids.begin(), fids.end(), fid) != fids.end();
+    };
+    if (requiredTargetFID != 0 && !containsFID(requiredTargetFID)) {
+        return false;
+    }
+
+    std::vector<uint32_t> candidateBiterFIDs;
+    if (requiredBiterFID != 0) {
+        if (!containsFID(requiredBiterFID)) return false;
+        auto* biterActor = RE::TESForm::LookupByID<RE::Actor>(requiredBiterFID);
+        if (!biterActor || !OStimNet::ActorUtils::IsVampire(biterActor)) return false;
+        candidateBiterFIDs.push_back(requiredBiterFID);
+    } else {
         for (uint32_t fid : fids) {
+            if (fid == requiredTargetFID) continue;
             if (auto* a = RE::TESForm::LookupByID<RE::Actor>(fid); a && OStimNet::ActorUtils::IsVampire(a)) {
-                anyVampire = true;
-                break;
+                candidateBiterFIDs.push_back(fid);
             }
         }
-        if (!anyVampire) return false;
     }
+    if (candidateBiterFIDs.empty()) return false;
 
     const bool isSexualThread = (tt == ThreadType::Sexual);
     const bool allowSexual    = isSexualThread;
@@ -233,10 +251,16 @@ bool CanThreadVampireBite(int threadID) {
     }
 
     if (ONavHasCompatibleVampireBiteScene) {
-        return ONavHasCompatibleVampireBiteScene(
-            fids.data(), static_cast<uint32_t>(fids.size()),
-            /*sortActorsForOStim=*/false, "", /*inferThreadFurniture=*/true,
-            allowSexual, allowNonSexual, allowSF, curScene.c_str());
+        for (uint32_t biterFID : candidateBiterFIDs) {
+            if (ONavHasCompatibleVampireBiteScene(
+                    fids.data(), static_cast<uint32_t>(fids.size()),
+                    /*sortActorsForOStim=*/false, "", /*inferThreadFurniture=*/true,
+                    allowSexual, allowNonSexual, allowSF, curScene.c_str(),
+                    biterFID, requiredTargetFID)) {
+                return true;
+            }
+        }
+        return false;
     }
     if (ONavGetThreadActions) {
         const char* raw = ONavGetThreadActions(static_cast<uint32_t>(threadID), "");
@@ -741,15 +765,17 @@ void Register() {
     RegisterDecorator(
         "ostimnet_vampire_bite_partners",
         "JSON object listing nearby non-busy partners who have at least one compatible non-sexual vampire bite scene "
-        "with this actor, plus vampire/biter guidance for prompt construction.",
+        "with this actor, plus directional vampire/biter guidance for prompt construction.",
         [](RE::Actor* actor) -> std::string {
             nlohmann::json j;
-            j["partnersString"]      = "";
+            j["partnersString"]        = "";
+            j["biterTargetsString"]    = "";
             j["vampirePartnersString"] = "";
-            j["actorIsVampire"]      = false;
+            j["actorIsVampire"]        = false;
+            j["canActorBiteAny"]       = false;
             if (!actor) return j.dump();
 
-            const bool actorVamp = ActorUtils::IsVampire(actor) || ActorUtils::IsUnrestrictedNavigation();
+            const bool actorVamp = ActorUtils::IsVampire(actor);
             j["actorIsVampire"] = actorVamp;
 
             const float radius = OStimNet::Config::GetSingleton().NearbyActorsRadius();
@@ -757,19 +783,30 @@ void Register() {
                 actor, radius, OStimNet::ActorUtils::OStimCondition::OnlyNotInOStim);
 
             std::vector<std::string> partners;
+            std::vector<std::string> biterTargets;
             std::vector<std::string> vampPartners;
             for (RE::Actor* candidate : nearby) {
                 if (!candidate || candidate->IsInCombat()) continue;
                 if (ActorUtils::IsBlockedForNewEncounter(candidate, "ostimnet_vampire_bite_partners")) continue;
-                if (!CanPairVampireBitePreStart(actor, candidate)) continue;
+
+                const bool actorCanBiteCand = actorVamp && CanPairVampireBiteDirection(actor, candidate);
+                const bool candCanBiteActor = CanPairVampireBiteDirection(candidate, actor);
+                if (!actorCanBiteCand && !candCanBiteActor) continue;
+
                 std::string name = OStimNet::ThreadDataStore::GetActorDisplayName(candidate, "");
                 if (name.empty()) continue;
+
                 partners.push_back(name);
-                if (ActorUtils::IsVampire(candidate) || ActorUtils::IsUnrestrictedNavigation()) {
-                    vampPartners.push_back(name);
+                if (actorCanBiteCand) {
+                    biterTargets.push_back(name);
+                }
+                if (candCanBiteActor) {
+                    vampPartners.push_back(std::move(name));
                 }
             }
+            j["canActorBiteAny"]       = !biterTargets.empty();
             j["partnersString"]        = OStimNet::FormatActorList(partners);
+            j["biterTargetsString"]    = OStimNet::FormatActorList(biterTargets);
             j["vampirePartnersString"] = OStimNet::FormatActorList(vampPartners);
             return j.dump();
         });
@@ -793,20 +830,28 @@ void Register() {
 
     RegisterDecorator(
         "ostimnet_thread_vampire_biters",
-        "Returns a JSON object with actorIsVampire, bitersString, participantsString, and otherParticipantsString "
-        "for this actor's active OStim thread.",
+        "Returns a JSON object with actorIsVampire, bitersString, targetsString, participantsString, and otherParticipantsString "
+        "for this actor's active OStim thread (filtered to directionally compatible biters and targets).",
         [](RE::Actor* actor) -> std::string {
             nlohmann::json j;
             j["actorIsVampire"]          = false;
             j["bitersString"]            = "";
+            j["targetsString"]           = "";
             j["participantsString"]      = "";
             j["otherParticipantsString"] = "";
             if (!actor) return j.dump();
             auto& store = OStimNet::ThreadDataStore::GetSingleton();
             const int threadID = store.GetActorThreadID(actor->GetFormID());
             if (threadID == -1) return j.dump();
-            const bool unrestricted = ActorUtils::IsUnrestrictedNavigation();
-            j["actorIsVampire"] = unrestricted || ActorUtils::IsVampire(actor);
+            j["actorIsVampire"] = ActorUtils::IsVampire(actor);
+
+            struct ThreadMember {
+                RE::Actor* actor = nullptr;
+                uint32_t fid = 0;
+                std::string name;
+                bool canBite = false;
+            };
+            std::vector<ThreadMember> members;
             std::vector<std::string> biters;
             std::vector<std::string> participants;
             std::vector<std::string> others;
@@ -815,16 +860,35 @@ void Register() {
                 if (!a) continue;
                 std::string name = OStimNet::ThreadDataStore::GetActorDisplayName(a, "");
                 if (name.empty()) continue;
+                const bool canBite = ActorUtils::IsVampire(a) && CanThreadVampireBite(threadID, a->GetFormID(), 0);
                 participants.push_back(name);
                 if (a->GetFormID() != actor->GetFormID()) {
                     others.push_back(name);
                 }
-                if (unrestricted || ActorUtils::IsVampire(a)) {
-                    biters.push_back(std::move(name));
+                if (canBite) {
+                    biters.push_back(name);
+                }
+                members.push_back(ThreadMember{a, a->GetFormID(), std::move(name), canBite});
+            }
+
+            std::vector<std::string> targets;
+            for (const auto& tgt : members) {
+                bool canBeBitten = false;
+                for (const auto& btr : members) {
+                    if (btr.canBite && btr.fid != tgt.fid &&
+                        CanThreadVampireBite(threadID, btr.fid, tgt.fid)) {
+                        canBeBitten = true;
+                        break;
+                    }
+                }
+                if (canBeBitten) {
+                    targets.push_back(tgt.name);
                 }
             }
+
             j["bitersString"]            = OStimNet::FormatActorList(biters);
-            j["participantsString"]      = OStimNet::FormatActorList(participants);
+            j["targetsString"]           = OStimNet::FormatActorList(targets);
+            j["participantsString"]      = OStimNet::FormatActorList(targets.empty() ? participants : targets);
             j["otherParticipantsString"] = OStimNet::FormatActorList(others);
             return j.dump();
         });
@@ -3599,9 +3663,15 @@ void SummarizeEncounterAndFireStop(EncounterStopSnapshot snapshot) {
     }
 }
 
-bool CanActorsVampireBite(const std::vector<RE::Actor*>& actors, int threadID) {
+bool CanActorsVampireBite(
+    const std::vector<RE::Actor*>& actors,
+    int threadID,
+    RE::Actor* requiredBiter,
+    RE::Actor* requiredTarget) {
+    const uint32_t biterFID  = requiredBiter ? requiredBiter->GetFormID() : 0;
+    const uint32_t targetFID = requiredTarget ? requiredTarget->GetFormID() : 0;
     if (threadID >= 0) {
-        return CanThreadVampireBite(threadID);
+        return CanThreadVampireBite(threadID, biterFID, targetFID);
     }
     std::vector<RE::Actor*> valid;
     valid.reserve(actors.size());
@@ -3611,6 +3681,21 @@ bool CanActorsVampireBite(const std::vector<RE::Actor*>& actors, int threadID) {
     if (valid.size() != 2) return false;
     if (!HasInstalledVampireBiteScenes(/*allowSexual=*/false, /*allowNonSexual=*/true)) {
         return false;
+    }
+    if (requiredBiter) {
+        RE::Actor* partner = nullptr;
+        if (valid[0]->GetFormID() == biterFID) partner = valid[1];
+        else if (valid[1]->GetFormID() == biterFID) partner = valid[0];
+        else return false;
+        if (requiredTarget && partner->GetFormID() != targetFID) return false;
+        return CanPairVampireBiteDirection(requiredBiter, partner);
+    }
+    if (requiredTarget) {
+        RE::Actor* partner = nullptr;
+        if (valid[0]->GetFormID() == targetFID) partner = valid[1];
+        else if (valid[1]->GetFormID() == targetFID) partner = valid[0];
+        else return false;
+        return CanPairVampireBiteDirection(partner, requiredTarget);
     }
     return CanPairVampireBitePreStart(valid[0], valid[1]);
 }

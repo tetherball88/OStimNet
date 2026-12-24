@@ -331,7 +331,9 @@ namespace OStimNet {
 
             if (actionType == "changetovampirebite") {
                 info.title = "Change to Vampire Bite";
-                info.tone = (intent == Intent::Aggressive) ? UI::ModalTone::Danger : UI::ModalTone::Default;
+                info.tone = (intent == Intent::Aggressive)
+                    ? UI::ModalTone::Danger
+                    : ((intent == Intent::Dom) ? UI::ModalTone::Warning : UI::ModalTone::Default);
                 info.message = mainActorList + " wants to switch to a vampire bite";
                 if (!secondaryActorList.empty()) {
                     info.message += " with " + secondaryActorList;
@@ -660,6 +662,7 @@ namespace OStimNet {
         std::string sceneIdStr;
         std::string leadActorName;
         std::string targetActorName;
+        std::string playerStatusStr;
 
         if (paramsJson && paramsJson[0] != '\0') {
             const std::string normalizedParams = NormalizePapyrusJsonLiterals(paramsJson);
@@ -699,6 +702,9 @@ namespace OStimNet {
                 if (j.contains("sceneId") && j["sceneId"].is_string()) {
                     sceneIdStr = j["sceneId"].get<std::string>();
                 }
+                if (j.contains("playerStatus") && j["playerStatus"].is_string()) {
+                    playerStatusStr = ToLowerCopy(j["playerStatus"].get<std::string>());
+                }
                 if (j.contains("leadActorId") && j["leadActorId"].is_number_integer()) {
                     const auto rawId = static_cast<std::uint32_t>(j["leadActorId"].get<std::int64_t>());
                     if (rawId != 0) {
@@ -737,7 +743,7 @@ namespace OStimNet {
             }
         }
 
-        const Intent intent = IntentFromString(intentStr);
+        Intent intent = IntentFromString(intentStr);
         SKSE::log::info(
             "ConfirmationModal::Show - actionType='{}' intent={} mainActors={} secondaryActors={} activity='{}'",
             actionType ? actionType : "(null)",
@@ -820,6 +826,16 @@ namespace OStimNet {
                 const ThreadType liveType = ThreadDataStore::GetSingleton().GetThreadType(threadId);
                 if (liveType != ThreadType::Unset) {
                     threadTypeStr = ThreadTypeToString(liveType);
+                }
+            }
+
+            if (!isStartAction && intent == Intent::Unset && threadId != -1 && playerStatusStr != "invitee") {
+                const Intent liveIntent = ThreadDataStore::GetSingleton().GetIntent(threadId);
+                if (liveIntent != Intent::Unset) {
+                    intent = liveIntent;
+                    if (intentStr.empty()) {
+                        intentStr = IntentToString(liveIntent);
+                    }
                 }
             }
 
