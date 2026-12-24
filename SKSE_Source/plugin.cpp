@@ -14,6 +14,7 @@
 #include "src/PulloutService.h"
 #include "src/OVirginityService.h"
 #include "src/RagSceneSearchService.h"
+#include "src/RequirementsCheck.h"
 #include "src/DebugConsoleCommand.h"
 #include "src/ui/ModalManager.h"
 #include "src/ui/SessionEpoch.h"
@@ -205,6 +206,7 @@ SKSEPluginLoad(const LoadInterface* skse) {
                     case SKSE::MessagingInterface::kPreLoadGame:
                         SKSE::log::info("PreLoadGame...");
                         OStimNet::UI::BumpSessionEpoch();
+                        OStimNet::RequirementsCheck::GetSingleton().OnPreLoadGame();
                         OStimNet::UI::ModalManager::GetSingleton().Revert();
                         OStimNet::UI::UIManager::GetSingleton().Revert();
                         OStimNet::Config::GetSingleton().ResetMuteOverride();
@@ -217,6 +219,7 @@ SKSEPluginLoad(const LoadInterface* skse) {
                     case SKSE::MessagingInterface::kNewGame:
                         SKSE::log::info("New game...");
                         OStimNet::UI::BumpSessionEpoch();
+                        OStimNet::RequirementsCheck::GetSingleton().OnPreLoadGame();
                         OStimNet::UI::ModalManager::GetSingleton().Revert();
                         OStimNet::UI::UIManager::GetSingleton().Revert();
                         OStimNet::Config::GetSingleton().ResetMuteOverride();
@@ -228,6 +231,7 @@ SKSEPluginLoad(const LoadInterface* skse) {
                         OStimNet::PulloutService::GetSingleton().SyncOStimPulloutSetting();
                         RegisterHotkeyInputSink();
                         OStimNet::LocationScanService::GetSingleton().OnGameReady();
+                        OStimNet::RequirementsCheck::GetSingleton().NotifyOnGameReady();
                         break;
 
                     case SKSE::MessagingInterface::kPostLoadGame:
@@ -236,6 +240,7 @@ SKSEPluginLoad(const LoadInterface* skse) {
                         OStimNet::PulloutService::GetSingleton().SyncOStimPulloutSetting();
                         RegisterHotkeyInputSink();
                         OStimNet::LocationScanService::GetSingleton().OnGameReady();
+                        OStimNet::RequirementsCheck::GetSingleton().NotifyOnGameReady();
                         break;
 
                     case SKSE::MessagingInterface::kDataLoaded: {
@@ -253,9 +258,15 @@ SKSEPluginLoad(const LoadInterface* skse) {
                         }
 
                         if (ONavFindFunctions()) {
-                            SKSE::log::info("OStimNavigator API connected successfully.");
+                            if (!ONavSearchSceneRAG) {
+                                SKSE::log::error("OStimNavigator API connected, but ONavSearchSceneRAG is missing — OStimNavigator.dll is outdated (v2.6.0+ required)!");
+                            } else if (!ONavHasDanceScenes || !ONavGetMatchingDanceTypes) {
+                                SKSE::log::warn("OStimNavigator API connected, but dance exports are missing — update OStimNavigator.dll to v2.6.0+.");
+                            } else {
+                                SKSE::log::info("OStimNavigator API connected successfully.");
+                            }
                         } else {
-                            SKSE::log::warn("OStimNavigator not found — scene descriptions will fall back to node names.");
+                            SKSE::log::error("OStimNavigator not found — OStim Navigator v2.6.0+ is required for scene selection and descriptions.");
                         }
 
                         if (OStimNet::SkyrimNetIntegration::InitSkyrimNetAPI()) {
@@ -273,6 +284,7 @@ SKSEPluginLoad(const LoadInterface* skse) {
                         RegisterHotkeyInputSink();
                         OStimNet::UI::UIManager::GetSingleton().Initialize();
                         OStimNet::UI::UIManager::GetSingleton().StartListeningMenuEvents();
+                        OStimNet::RequirementsCheck::GetSingleton().Evaluate();
                         OStimNet::DebugConsole::Register();
 
                         break;

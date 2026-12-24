@@ -3,6 +3,7 @@
 #include "RagSceneSearchService.h"
 #include "ActorUtils.h"
 #include "Config.h"
+#include "RequirementsCheck.h"
 #include "SceneDescriptionUtils.h"
 #include "ThreadRegistry.h"
 #include "api/OStimNavigator_PublicAPI.h"
@@ -928,7 +929,9 @@ RE::BSScript::LatentStatus RagSceneSearchService::SearchSceneLatent(
 
     if (!ONavSearchSceneRAG || params.actors.empty()) {
         if (!ONavSearchSceneRAG) {
-            SKSE::log::error("RagSceneSearchService: ONavSearchSceneRAG missing — OStimNavigator.dll is required");
+            SKSE::log::error(
+                "RagSceneSearchService: ONavSearchSceneRAG missing — OStim Navigator is missing or outdated (v2.6.0+ required)");
+            RequirementsCheck::GetSingleton().NotifyMissingNavigatorRagOnce();
         }
         ReturnLatentString(vm, stackID, expectedEpoch, "");
         return RE::BSScript::LatentStatus::kStarted;
@@ -1295,6 +1298,11 @@ RE::BSScript::LatentStatus RagSceneSearchService::ConsumePostUndressSceneLatent(
     const std::string& intent) {
     const UI::SessionEpoch expectedEpoch = UI::GetSessionEpoch();
     if (!ONavSearchSceneRAG || sortedActors.empty()) {
+        if (!ONavSearchSceneRAG) {
+            SKSE::log::error(
+                "RagSceneSearchService: ONavSearchSceneRAG missing during post-undress search — OStim Navigator is missing or outdated (v2.6.0+ required)");
+            RequirementsCheck::GetSingleton().NotifyMissingNavigatorRagOnce();
+        }
         ClearPrefetchedPostUndressScene(threadID);
         ReturnLatentString(vm, stackID, expectedEpoch, "");
         return RE::BSScript::LatentStatus::kStarted;

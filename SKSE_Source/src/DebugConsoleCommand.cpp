@@ -5,6 +5,7 @@
 #include "ActorUtils.h"
 #include "Config.h"
 #include "OVirginityService.h"
+#include "RequirementsCheck.h"
 #include "SkyrimNetIntegration.h"
 #include "ThreadRegistry.h"
 #include "api/OStimNavigator_PublicAPI.h"
@@ -820,6 +821,8 @@ std::string BuildDiagnosticsText(const std::string& note,
         os << "  ONavIsRagReady:          " << (ONavIsRagReady ? (ONavIsRagReady() ? "true" : "false") : "export missing") << "\n";
         os << "  ONavSearchSceneRAG:      " << (ONavSearchSceneRAG ? "available" : "missing") << "\n";
         os << "  ONavSearchScenesTopKRAG: " << (ONavSearchScenesTopKRAG ? "available" : "missing") << "\n";
+        os << "  ONavHasDanceScenes:      " << (ONavHasDanceScenes ? "available" : "missing") << "\n";
+        os << "  ONavGetMatchingDanceTypes: " << (ONavGetMatchingDanceTypes ? "available" : "missing") << "\n";
         if (ONavGetAllPositions) {
             const char* posJson = ONavGetAllPositions();
             os << "  Loaded Positions Count:  " << CountJsonArrayLength(posJson) << "\n";
@@ -858,6 +861,13 @@ std::string BuildDiagnosticsText(const std::string& note,
        << " sceneTransitionHold=" << (ui.IsInSceneTransitionWindow() ? "true" : "false")
        << " activeModal=" << (modals.HasActiveModal() ? modals.GetActiveModalId() : "none")
        << " queuedModals=" << modals.GetQueuedModalCount() << "\n";
+
+    const auto reqIssues = RequirementsCheck::GetSingleton().GetIssues();
+    os << "Requirements Check:  " << (reqIssues.empty() ? "OK" : (std::to_string(reqIssues.size()) + " issue(s)")) << "\n";
+    for (const auto& issue : reqIssues) {
+        const char* sev = (issue.severity == RequirementSeverity::Critical) ? "CRITICAL" : "WARNING";
+        os << "  [" << sev << "] " << issue.dependency << ": " << issue.summary << "\n";
+    }
 
     os << "OVirginity Service:  " << (OVirginityService::GetSingleton().IsLoaded() ? "LOADED" : "not loaded") << "\n";
 
@@ -1167,17 +1177,38 @@ void PrintStatusToConsole() {
     os << "[OStimNet] v" << (decl ? decl->GetVersion().string() : "?")
        << " | Skyrim " << REL::Module::get().version().string() << "\n";
 
-    const bool onavReady = (ONavBuildSceneDescription != nullptr);
-    const bool ragReady  = (ONavIsRagReady != nullptr && ONavIsRagReady());
-    const int  snVer     = SkyrimNetIntegration::GetSkyrimNetAPIVersion();
-    auto& ui             = UI::UIManager::GetSingleton();
-    auto& modals         = UI::ModalManager::GetSingleton();
-    auto& cfg            = Config::GetSingleton();
+    const bool onavReady   = (ONavBuildSceneDescription != nullptr);
+    const bool onavHasRag  = (ONavSearchSceneRAG != nullptr);
+    const bool onavHasDance = (ONavHasDanceScenes != nullptr && ONavGetMatchingDanceTypes != nullptr);
+    const bool ragReady    = (ONavIsRagReady != nullptr && ONavIsRagReady());
+    const int  snVer       = SkyrimNetIntegration::GetSkyrimNetAPIVersion();
+    auto& ui               = UI::UIManager::GetSingleton();
+    auto& modals           = UI::ModalManager::GetSingleton();
+    auto& cfg              = Config::GetSingleton();
+
+    const char* onavStatus = "MISSING";
+    if (onavReady) {
+        if (!onavHasRag) {
+            onavStatus = "OUTDATED (< v2.5.0, missing RAG)";
+        } else if (!onavHasDance) {
+            onavStatus = "OUTDATED (< v2.6.0, missing Dance)";
+        } else {
+            onavStatus = ragReady ? "OK (RAG ready)" : "OK (RAG not ready)";
+        }
+    }
 
     os << "  APIs: OStim=" << (g_ostimThreadInterface ? "OK" : "MISSING")
-       << " | OStimNavigator=" << (onavReady ? (ragReady ? "OK (RAG ready)" : "OK (RAG not ready)") : "MISSING")
+       << " | OStimNavigator=" << onavStatus
        << " | SkyrimNet=" << (snVer > 0 ? ("v" + std::to_string(snVer)) : "MISSING")
        << " | Magelight=" << (ui.IsInitialized() ? (ui.IsDomReady() ? "OK" : "init/no-DOM") : "OFF") << "\n";
+
+    const auto reqIssues = RequirementsCheck::GetSingleton().GetIssues();
+    if (!reqIssues.empty()) {
+        os << "  Requirements WARNING (" << reqIssues.size() << "):\n";
+        for (const auto& issue : reqIssues) {
+            os << "    - " << issue.dependency << ": " << issue.summary << "\n";
+        }
+    }
 
     os << "  State: muted=" << (cfg.IsMuted() ? "true" : "false")
        << " | decisions=" << (cfg.UseDecisions() ? "true" : "false")
