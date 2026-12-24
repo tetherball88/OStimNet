@@ -1,5 +1,22 @@
 # Changelog
 
+## v2.12.0
+
+### Added
+
+- **Vampire Bite Actions (`StartVampireBite`, `ChangeToVampireBite`)** — Added dedicated actions for initiating non-sexual vampire bite / blood-feeding scenes (`StartVampireBite`, supporting `platonic`, `romantic`, `lustful`, `transactional`, `dom`, and optional `aggressive` intents, with seamless escalation into sex via `EscalateToSex`) and switching ongoing sexual, affectionate, or dance threads into a vampire bite animation (`ChangeToVampireBite`):
+  - Can be triggered by either the vampire (`biter`) or the partner offering/requesting to be bitten (`target`), with strict directional `biter -> target` animation validation via **OStim Navigator v2.7.0+**, OStim `OStimVampireCondition` perk evaluation, and biter/target previews in confirmation modals (`Confirm: Start vampire bite`, `Confirm: Change to vampire bite`).
+  - **Updated requirements:** Requires **OStim Navigator v2.7.0+**.
+- **Startup & Runtime Dependency Requirements Check** — Automatically verifies required plugins and SKSE exports (`TT_OStimNet.esp`, `OStim Standalone`, `OStim Navigator v2.7.0+`, `SkyrimNet Beta 25+ / API v16+`, `OStim Hot Swap v1.1.0+`, `PapyrusUtil SE`, `powerofthree's Papyrus Extender`, and `Magelight UI`) on startup and presents a one-time in-game Magelight diagnostic modal (or HUD fallback) if any requirement is missing or outdated.
+
+### Fixed
+
+- **Futanari (`TNG` / `SoS`), Pre-Start Slot Sorting, Dominance Roles & Undressing** — Aligned `TheNewGentleman` (`FormList`) and `Schlongs of Skyrim` schlong/futanari checks, pre-start slot sorting, `PlayerAlwaysDom` / `Sub` overrides, `femdom` role inference, `Afterglow` male-role climax checks, and `OStim2PStandingApartMF` opening undressing compatibility with OStim Standalone.
+- **NPC Furniture-Walk Reliability** — Raised `TTON_ParticipantFollow` package override priority (`60` → `100`) and tightened follow arrival radii in `TT_OStimNet.esp` so third-party sandbox packages (such as `SeverActions`) no longer stall participants walking to beds or furniture, and ensured multi-actor scenes wait for all non-player participants to arrive before starting.
+- **Mid-Scene Confirmation Modal Intent & Consensual Player-Pair Starts** — Recovered live thread intent in mid-scene confirmation modals (preserving `Dom` / `Aggressive` styling and aggressive modal suppression across mid-scene actions) and skipped redundant 2-step Game Master evaluations when the player and speaking NPC mutually initiate consensual `platonic`, `romantic`, or `lustful` care, dance, or vampire bite scenes.
+
+---
+
 ## v2.11.2
 
 ### Changed
