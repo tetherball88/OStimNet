@@ -27,7 +27,7 @@ This integration mod creates a powerful bridge between **SkyrimNet** AI framewor
 
 - [SkyrimNet](https://github.com/MinLL/SkyrimNet-GamePlugin/tree/main) *(Beta 25+ / Public API v16+ with text embeddings)* - Core LLM framework
 - [OStim Standalone](https://www.nexusmods.com/skyrimspecialedition/mods/98163) - Adult framework
-- [OStim Navigator v2.6.0+](https://github.com/tetherball88/OStimNavigator/releases/latest) - Core dependency providing OStim scene metadata (furniture, tags, actions, dance styles), semantic RAG vector search, pullout lookup, and scene description building.
+- [OStim Navigator v2.7.0+](https://github.com/tetherball88/OStimNavigator/releases/latest) - Core dependency providing OStim scene metadata (furniture, tags, actions, dance styles, vampire bite compatibility), semantic RAG vector search, pullout lookup, and scene description building.
 - [OStim Hot Swap](https://www.nexusmods.com/skyrimspecialedition/mods/174565) - for joining/inviting to scene.
 - [OCum Ascended](https://www.nexusmods.com/skyrimspecialedition/mods/77506) - Uses it to generate better female orgams descriptions, adds descriptions for cum overlay on npcs in their appearance description
 - [PapyrusUtil SE](https://www.nexusmods.com/skyrimspecialedition/mods/13048) - Modders Scripting Utility Functions

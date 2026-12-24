@@ -971,7 +971,7 @@ RE::BSScript::LatentStatus RagSceneSearchService::SearchSceneLatent(
     if (!ONavSearchSceneRAG || params.actors.empty()) {
         if (!ONavSearchSceneRAG) {
             SKSE::log::error(
-                "RagSceneSearchService: ONavSearchSceneRAG missing — OStim Navigator is missing or outdated (v2.6.0+ required)");
+                "RagSceneSearchService: ONavSearchSceneRAG missing — OStim Navigator is missing or outdated (v2.7.0+ required)");
             RequirementsCheck::GetSingleton().NotifyMissingNavigatorRagOnce();
         }
         ReturnLatentString(vm, stackID, expectedEpoch, "");
@@ -1384,7 +1384,7 @@ RE::BSScript::LatentStatus RagSceneSearchService::ConsumePostUndressSceneLatent(
     if (!ONavSearchSceneRAG || sortedActors.empty()) {
         if (!ONavSearchSceneRAG) {
             SKSE::log::error(
-                "RagSceneSearchService: ONavSearchSceneRAG missing during post-undress search — OStim Navigator is missing or outdated (v2.6.0+ required)");
+                "RagSceneSearchService: ONavSearchSceneRAG missing during post-undress search — OStim Navigator is missing or outdated (v2.7.0+ required)");
             RequirementsCheck::GetSingleton().NotifyMissingNavigatorRagOnce();
         }
         ClearPrefetchedPostUndressScene(threadID);

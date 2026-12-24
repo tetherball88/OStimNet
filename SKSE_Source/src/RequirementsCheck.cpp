@@ -130,7 +130,7 @@ namespace OStimNet {
             });
         }
 
-        // 2. OStim Navigator (v2.6.0+ required: v2.5.0+ for semantic RAG search, v2.6.0+ for dance API)
+        // 2. OStim Navigator (v2.7.0+ required: v2.5.0+ for semantic RAG search, v2.6.0+ for dance API, v2.7.0+ for directional vampire bite API)
         {
             const bool hasCore = (ONavBuildSceneDescription != nullptr);
             const bool hasRag =
@@ -144,28 +144,38 @@ namespace OStimNet {
                 (ONavSceneMatchesDanceFilter != nullptr) &&
                 (ONavHasMatchingDanceScenes != nullptr) &&
                 (ONavGetMatchingDanceTypes != nullptr);
+            const bool hasVampireBite =
+                (ONavHasVampireBiteScenes != nullptr) &&
+                (ONavHasCompatibleVampireBiteScene != nullptr);
 
             const std::string ver = QueryDllFileVersion(L"OStimNavigator.dll");
             if (!hasCore) {
                 found.push_back({
                     RequirementSeverity::Critical,
-                    "OStim Navigator v2.6.0+",
+                    "OStim Navigator v2.7.0+",
                     "Not installed or failed to load.",
-                    "Install OStim Navigator v2.6.0 or newer (required for scene selection, descriptions, pullout, and dances)."
+                    "Install OStim Navigator v2.7.0 or newer (required for scene selection, descriptions, pullout, dances, and vampire bites)."
                 });
             } else if (!hasRag) {
                 found.push_back({
                     RequirementSeverity::Critical,
-                    "OStim Navigator v2.6.0+",
+                    "OStim Navigator v2.7.0+",
                     "Outdated" + FormatInstalledSuffix(ver) + " — missing semantic scene search API (added in v2.5.0). Starting and changing scenes will fail.",
-                    "Update OStim Navigator to v2.6.0+ and check that no older OStimNavigator.dll is overwriting it."
+                    "Update OStim Navigator to v2.7.0+ and check that no older OStimNavigator.dll is overwriting it."
                 });
             } else if (!hasDance) {
                 found.push_back({
                     RequirementSeverity::Warning,
-                    "OStim Navigator v2.6.0+",
-                    "Outdated" + FormatInstalledSuffix(ver) + " — missing dance scene API (added in v2.6.0). Dance scenes and dance style selection will be unavailable.",
-                    "Update OStim Navigator to v2.6.0+."
+                    "OStim Navigator v2.7.0+",
+                    "Outdated" + FormatInstalledSuffix(ver) + " — missing dance and vampire bite APIs (added in v2.6.0–v2.7.0). Dance and vampire bite scenes will be unavailable.",
+                    "Update OStim Navigator to v2.7.0+."
+                });
+            } else if (!hasVampireBite) {
+                found.push_back({
+                    RequirementSeverity::Warning,
+                    "OStim Navigator v2.7.0+",
+                    "Outdated" + FormatInstalledSuffix(ver) + " — missing directional vampire bite API (added in v2.7.0). Vampire bite scenes will lack v2.7.0 compatibility checks.",
+                    "Update OStim Navigator to v2.7.0+."
                 });
             }
         }
@@ -405,7 +415,7 @@ namespace OStimNet {
         }
         UI::AddCurrentEpochTask([]() {
             RE::SendHUDMessage::ShowHUDMessage(
-                "OStimNet: OStim Navigator is missing or outdated — please update to v2.6.0+.");
+                "OStimNet: OStim Navigator is missing or outdated — please update to v2.7.0+.");
         });
     }
 

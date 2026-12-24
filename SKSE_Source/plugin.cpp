@@ -259,14 +259,16 @@ SKSEPluginLoad(const LoadInterface* skse) {
 
                         if (ONavFindFunctions()) {
                             if (!ONavSearchSceneRAG) {
-                                SKSE::log::error("OStimNavigator API connected, but ONavSearchSceneRAG is missing — OStimNavigator.dll is outdated (v2.6.0+ required)!");
+                                SKSE::log::error("OStimNavigator API connected, but ONavSearchSceneRAG is missing — OStimNavigator.dll is outdated (v2.7.0+ required)!");
                             } else if (!ONavHasDanceScenes || !ONavGetMatchingDanceTypes) {
-                                SKSE::log::warn("OStimNavigator API connected, but dance exports are missing — update OStimNavigator.dll to v2.6.0+.");
+                                SKSE::log::warn("OStimNavigator API connected, but dance exports are missing — update OStimNavigator.dll to v2.7.0+.");
+                            } else if (!ONavHasVampireBiteScenes || !ONavHasCompatibleVampireBiteScene) {
+                                SKSE::log::warn("OStimNavigator API connected, but vampire bite exports are missing — update OStimNavigator.dll to v2.7.0+.");
                             } else {
                                 SKSE::log::info("OStimNavigator API connected successfully.");
                             }
                         } else {
-                            SKSE::log::error("OStimNavigator not found — OStim Navigator v2.6.0+ is required for scene selection and descriptions.");
+                            SKSE::log::error("OStimNavigator not found — OStim Navigator v2.7.0+ is required for scene selection and descriptions.");
                         }
 
                         if (OStimNet::SkyrimNetIntegration::InitSkyrimNetAPI()) {

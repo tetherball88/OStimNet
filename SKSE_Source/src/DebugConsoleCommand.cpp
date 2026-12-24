@@ -1181,14 +1181,15 @@ void PrintStatusToConsole() {
     os << "[OStimNet] v" << (decl ? decl->GetVersion().string() : "?")
        << " | Skyrim " << REL::Module::get().version().string() << "\n";
 
-    const bool onavReady   = (ONavBuildSceneDescription != nullptr);
-    const bool onavHasRag  = (ONavSearchSceneRAG != nullptr);
-    const bool onavHasDance = (ONavHasDanceScenes != nullptr && ONavGetMatchingDanceTypes != nullptr);
-    const bool ragReady    = (ONavIsRagReady != nullptr && ONavIsRagReady());
-    const int  snVer       = SkyrimNetIntegration::GetSkyrimNetAPIVersion();
-    auto& ui               = UI::UIManager::GetSingleton();
-    auto& modals           = UI::ModalManager::GetSingleton();
-    auto& cfg              = Config::GetSingleton();
+    const bool onavReady       = (ONavBuildSceneDescription != nullptr);
+    const bool onavHasRag      = (ONavSearchSceneRAG != nullptr);
+    const bool onavHasDance    = (ONavHasDanceScenes != nullptr && ONavGetMatchingDanceTypes != nullptr);
+    const bool onavHasVampBite = (ONavHasVampireBiteScenes != nullptr && ONavHasCompatibleVampireBiteScene != nullptr);
+    const bool ragReady        = (ONavIsRagReady != nullptr && ONavIsRagReady());
+    const int  snVer           = SkyrimNetIntegration::GetSkyrimNetAPIVersion();
+    auto& ui                   = UI::UIManager::GetSingleton();
+    auto& modals               = UI::ModalManager::GetSingleton();
+    auto& cfg                  = Config::GetSingleton();
 
     const char* onavStatus = "MISSING";
     if (onavReady) {
@@ -1196,6 +1197,8 @@ void PrintStatusToConsole() {
             onavStatus = "OUTDATED (< v2.5.0, missing RAG)";
         } else if (!onavHasDance) {
             onavStatus = "OUTDATED (< v2.6.0, missing Dance)";
+        } else if (!onavHasVampBite) {
+            onavStatus = "OUTDATED (< v2.7.0, missing Vampire Bite)";
         } else {
             onavStatus = ragReady ? "OK (RAG ready)" : "OK (RAG not ready)";
         }

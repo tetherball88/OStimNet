@@ -370,6 +370,33 @@ inline bool (*ONavHasCompatibleVampireBiteScene)(const uint32_t* actorFormIDs, u
  *         Returns false (gracefully) when the mod is not installed.
  */
 #ifndef OSTIMNAVIGATOR_BUILDING
+#include <winver.h>
+#pragma comment(lib, "Version.lib")
+
+inline bool ONavIsModuleVersionAtLeast(HMODULE hDLL, unsigned reqMajor, unsigned reqMinor, unsigned reqPatch) {
+    if (!hDLL) return false;
+    wchar_t pathBuf[MAX_PATH]{};
+    const DWORD len = ::GetModuleFileNameW(hDLL, pathBuf, MAX_PATH);
+    if (len == 0 || len >= MAX_PATH) return false;
+    DWORD handle = 0;
+    const DWORD verSize = ::GetFileVersionInfoSizeW(pathBuf, &handle);
+    if (verSize == 0) return false;
+    std::vector<unsigned char> verData(verSize);
+    if (!::GetFileVersionInfoW(pathBuf, 0, verSize, verData.data())) return false;
+    VS_FIXEDFILEINFO* fixed = nullptr;
+    UINT fixedLen = 0;
+    if (!::VerQueryValueW(verData.data(), L"\\", reinterpret_cast<LPVOID*>(&fixed), &fixedLen) ||
+        !fixed || fixedLen < sizeof(VS_FIXEDFILEINFO)) {
+        return false;
+    }
+    const unsigned major = HIWORD(fixed->dwFileVersionMS);
+    const unsigned minor = LOWORD(fixed->dwFileVersionMS);
+    const unsigned patch = HIWORD(fixed->dwFileVersionLS);
+    if (major != reqMajor) return major > reqMajor;
+    if (minor != reqMinor) return minor > reqMinor;
+    return patch >= reqPatch;
+}
+
 inline bool ONavFindFunctions() {
     HMODULE hDLL = LoadLibraryA("OStimNavigator");
     if (!hDLL) return false;
@@ -479,11 +506,16 @@ inline bool ONavFindFunctions() {
     ONavGetMatchingDanceTypes = reinterpret_cast<const char*(*)(const char*, const char*, uint32_t, const char*)>(
         GetProcAddress(hDLL, "ONavGetMatchingDanceTypes"));
 
-    ONavHasVampireBiteScenes = reinterpret_cast<bool(*)(bool, bool)>(
-        GetProcAddress(hDLL, "ONavHasVampireBiteScenes"));
+    if (ONavIsModuleVersionAtLeast(hDLL, 2, 7, 0)) {
+        ONavHasVampireBiteScenes = reinterpret_cast<bool(*)(bool, bool)>(
+            GetProcAddress(hDLL, "ONavHasVampireBiteScenes"));
 
-    ONavHasCompatibleVampireBiteScene = reinterpret_cast<bool(*)(const uint32_t*, uint32_t, bool, const char*, bool, bool, bool, bool, const char*, uint32_t, uint32_t)>(
-        GetProcAddress(hDLL, "ONavHasCompatibleVampireBiteScene"));
+        ONavHasCompatibleVampireBiteScene = reinterpret_cast<bool(*)(const uint32_t*, uint32_t, bool, const char*, bool, bool, bool, bool, const char*, uint32_t, uint32_t)>(
+            GetProcAddress(hDLL, "ONavHasCompatibleVampireBiteScene"));
+    } else {
+        ONavHasVampireBiteScenes = nullptr;
+        ONavHasCompatibleVampireBiteScene = nullptr;
+    }
 
     return ONavBuildSceneDescription != nullptr;
 }
