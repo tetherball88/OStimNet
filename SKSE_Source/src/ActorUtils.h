@@ -321,7 +321,7 @@ inline std::vector<RE::Actor*> GetNearbyActors(
         return true;
     };
 
-    for (auto& handle : processLists->highActorHandles) {
+    for (const auto& handle : processLists->highActorHandles) {
         if (!handle) continue;
         auto targetPtr = handle.get();
         if (!targetPtr) continue;

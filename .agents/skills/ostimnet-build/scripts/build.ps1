@@ -37,6 +37,16 @@ if ($Target -eq "dll" -or $Target -eq "all") {
         $env:VCPKG_ROOT = "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\vcpkg"
     }
 
+    # 0. CommonLibVR 1.7.99+ PlayerCharacter event-source guard (runs even on incremental builds without -Reconfigure)
+    $PlayerCharHeader = Join-Path $env:COMMONLIB_SSE_FOLDER "include\RE\P\PlayerCharacter.h"
+    if (Test-Path $PlayerCharHeader) {
+        $HasStaleOffset = Select-String -Path $PlayerCharHeader -SimpleMatch "RUNTIME_CAST_ACCESSOR_VERSIONED_VR(BSTEventSource<BGSActorCellEvent>, AsBGSActorCellEventSource" -Quiet
+        if ($HasStaleOffset) {
+            Write-Host "[FAIL] CommonLib at '$env:COMMONLIB_SSE_FOLDER' is missing the Skyrim 1.7.99+ +0x8 PlayerCharacter event-source fix (commit c7e88a3ee / PR #6). Refusing to build OStimNet.dll." -ForegroundColor Red
+            exit 1
+        }
+    }
+
     # 1. C++ hygiene checks
     if (-not $SkipHygieneCheck) {
         $SrcDir = Join-Path $SkseDir "src"

@@ -1308,7 +1308,7 @@ private:
 
         std::vector<RE::Actor*> activeHostiles;
         if (auto* pl = RE::ProcessLists::GetSingleton()) {
-            for (auto& handle : pl->highActorHandles) {
+            for (const auto& handle : pl->highActorHandles) {
                 if (!handle) continue;
                 auto otherPtr = handle.get();
                 RE::Actor* other = otherPtr.get();

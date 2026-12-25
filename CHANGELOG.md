@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.12.1
+
+### Fixed
+
+- **Skyrim SE 1.7.99 / 1.7.104 Startup Crash** — Rebuilt `OStimNet.dll` against `FatelessAI/CommonLibVR` `upstream/ng` (`c7e88a3ee`) to restore the Skyrim 1.7.99+ `+0x8` `PlayerCharacter` event-source offset fix (`AsBGSActorCellEventSource()` resolving `+0x2E0` instead of `+0x2D8`) that was inadvertently dropped in `v2.12.0`, added build-time guards to prevent linking a CommonLib checkout missing that fix, and switched `highActorHandles` loops to `const auto&` so they always use the safe `const` `BSPointerHandle::get()` overload on VR.
+
+---
+
 ## v2.12.0
 
 ### Added

@@ -3,7 +3,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 # Set your project name. This will be the name of your SKSE .dll file.
-project(OStimNet VERSION 2.12.0 LANGUAGES CXX)
+project(OStimNet VERSION 2.12.1 LANGUAGES CXX)
 
 # #
 # YOU DO NOT NEED TO EDIT ANYTHING BELOW HERE
@@ -25,6 +25,16 @@ endif()
 set(CommonLibPath "$ENV{COMMONLIB_SSE_FOLDER}")
 if(EXISTS "${CommonLibPath}/COPYING.txt" OR EXISTS "${CommonLibPath}/COPYING")
     message(FATAL_ERROR "Refusing to link GPL CommonLib at '${CommonLibPath}'. Use MIT FatelessAI/CommonLibVR.")
+endif()
+if(EXISTS "${CommonLibPath}/include/RE/P/PlayerCharacter.h")
+    file(READ "${CommonLibPath}/include/RE/P/PlayerCharacter.h" _player_character_h)
+    string(FIND "${_player_character_h}" "RUNTIME_CAST_ACCESSOR_VERSIONED_VR(BSTEventSource<BGSActorCellEvent>, AsBGSActorCellEventSource" _stale_pc_event_source)
+    if(NOT _stale_pc_event_source EQUAL -1)
+        message(FATAL_ERROR
+            "CommonLib at '${CommonLibPath}' is missing the Skyrim 1.7.99+ +0x8 PlayerCharacter event-source fix "
+            "(AsBGSActorCellEventSource resolves +0x2D8 instead of +0x2E0 on 1.7.99/1.7.104). "
+            "Switch CommonLibVR to upstream/ng (commit c7e88a3ee or newer).")
+    endif()
 endif()
 set(CommonLibName "CommonLibSSE")
 

@@ -685,7 +685,7 @@ private:
         int skippedRange   = 0;
         int newSpectators  = 0;
 
-        for (auto& handle : pl->highActorHandles) {
+        for (const auto& handle : pl->highActorHandles) {
             RE::Actor* actor = handle.get().get();
             if (!actor || actor == static_cast<RE::Actor*>(player)) continue;
 

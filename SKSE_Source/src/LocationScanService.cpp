@@ -336,7 +336,7 @@ void LocationScanService::ContinueScan(uint64_t scanGen) {
         if (auto* pl = RE::ProcessLists::GetSingleton()) {
             const RE::NiPoint3 playerPos = player->GetPosition();
             constexpr float kRadiusSq = 2000.0f * 2000.0f;
-            for (auto& handle : pl->highActorHandles) {
+            for (const auto& handle : pl->highActorHandles) {
                 RE::Actor* actor = handle.get().get();
                 if (!actor || actor == static_cast<RE::Actor*>(player)) continue;
                 const RE::NiPoint3 pos = actor->GetPosition();
