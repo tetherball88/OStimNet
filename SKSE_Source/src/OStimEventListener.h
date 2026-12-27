@@ -120,7 +120,7 @@ public:
         PulloutService::GetSingleton().OnThreadEnd(threadID);
         AfterglowService::GetSingleton().OnThreadEnd(threadID);
         OVirginityService::GetSingleton().ClearThread(threadID);
-        store.ClearThread(threadID);
+        store.ClearThread(threadID, /*clearConfirmedClaim=*/true);
         if (!store.HasActiveThreads() && !_dq.HasPendingThreadEnds()) {
             _dq.Stop();
         }

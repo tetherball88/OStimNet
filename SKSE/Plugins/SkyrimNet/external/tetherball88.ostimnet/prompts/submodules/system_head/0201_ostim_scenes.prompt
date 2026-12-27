@@ -223,14 +223,14 @@
                 {% else %}
                     It is a quiet solo moment for {{scene.mainActorNames}}.
                 {% endif %}
-            {% else if scene.intent == "platonic" or intent == "platonic" %}
+            {% else if scene.intent == "platonic" %}
                 {% if _hasNeutral %}
                     {{scene.mainActorNames}} initiated a friendly non-sexual encounter and {{scene.secondaryActorNames}} agreed.
                 {% else %}
                     It is a friendly non-sexual encounter driven by companionship, kinship, or mutual trust between the participants.
                     {{scene.mainActorNames}} initiated this encounter and {{scene.secondaryActorNames}} joined in, with no romantic undertones present.
                 {% endif %}
-            {% else if scene.intent == "romantic" or intent == "romantic" %}
+            {% else if scene.intent == "romantic" %}
                 {% if _hasNeutral %}
                     {% if scene.isSexual %}
                         {{scene.mainActorNames}} initiated a romantic sexual encounter and {{scene.secondaryActorNames}} consented.
@@ -244,7 +244,7 @@
                     It is a romantic non-sexual encounter driven by emotional attraction and affection between the participants.
                     {{scene.mainActorNames}} initiated this encounter and {{scene.secondaryActorNames}} welcomed it, with tender feelings and mutual interest present throughout.
                 {% endif %}
-            {% else if scene.intent == "lustful" or intent == "lustful" %}
+            {% else if scene.intent == "lustful" %}
                 {% if _hasNeutral %}
                     {% if scene.isSexual %}
                         {{scene.mainActorNames}} initiated a lustful sexual encounter and {{scene.secondaryActorNames}} consented.
@@ -258,7 +258,7 @@
                     It is a sensual non-sexual encounter driven by raw physical attraction with no romantic undertones.
                     {{scene.mainActorNames}} initiated this encounter and {{scene.secondaryActorNames}} welcomed the heated closeness.
                 {% endif %}
-            {% else if scene.intent == "transactional" or intent == "transactional" %}
+            {% else if scene.intent == "transactional" %}
                 {% if _hasNeutral %}
                     {% if scene.isSexual %}
                         {{scene.secondaryActorNames}} agreed to provide sexual services to {{scene.mainActorNames}} in exchange for coin, goods, or favors.
@@ -271,14 +271,14 @@
                 {% else %}
                     It is a non-sexual encounter where physical affection such as a kiss or embrace is provided by {{scene.secondaryActorNames}} to {{scene.mainActorNames}} in exchange for coin, goods, or favors — purposeful, with no expectation of emotional connection.
                 {% endif %}
-            {% else if scene.intent == "dom" or intent == "dom" %}
+            {% else if scene.intent == "dom" %}
                 {% if _hasNeutral %}
                     {{scene.mainActorNames}} started a consensual dominant/submissive sexual encounter with {{scene.secondaryActorNames}}.
                 {% else %}
                     It is a consensual sexual encounter defined by a clear dominant/submissive power dynamic throughout.
                     {{scene.mainActorNames}} are controlling, commanding, and set the pace, while {{scene.secondaryActorNames}} are obedient, yielding, and responsive to their dominant's lead.
                 {% endif %}
-            {% else if scene.intent == "aggressive" or intent == "aggressive" %}
+            {% else if scene.intent == "aggressive" %}
                 It is a non-consensual sexual act where aggressors overpower and assault their victims.
                 {{scene.mainActorNames}} are the aggressors acting with force and dominance, {{scene.secondaryActorNames}} are the unwilling victims.
             {% else %}

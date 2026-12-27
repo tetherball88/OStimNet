@@ -321,6 +321,15 @@ public:
                 ++it;
             }
         }
+        for (auto it = _confirmedClaims.begin(); it != _confirmedClaims.end();) {
+            if (it->second.claimedAt.time_since_epoch().count() > 0 &&
+                (now - it->second.claimedAt) > kClaimMaxAge) {
+                SKSE::log::warn("ThreadRegistry: pruning expired confirmed claim for threadID={}", it->first);
+                it = _confirmedClaims.erase(it);
+            } else {
+                ++it;
+            }
+        }
 
         int token = _nextClaimToken++;
         auto& rec = _claimRecords[token];
@@ -347,8 +356,11 @@ public:
 
     // Binds a previously allocated claim token to the actual OStim threadID.
     // Call from the ConfirmThread Papyrus native immediately after
-    // OThreadBuilder.Start() returns.  Moves claim data into the main _threads
-    // map with phase = Claiming so HandleStart can activate it atomically.
+    // OThreadBuilder.Start() returns.  Parks the claim in _confirmedClaims
+    // keyed by threadID without mutating _threads[threadID], so an Ended
+    // predecessor occupying the same threadID (continuation or grace-period
+    // stop finalization) keeps its actors, threadType, overrides, and timeline
+    // intact until HandleStart resolves it.
     // Returns false if the token was not found (already consumed or invalid).
     bool ConfirmClaim(int token, int threadID) {
         std::lock_guard<std::recursive_mutex> lock(_mutex);
@@ -363,44 +375,42 @@ public:
                 token, threadID);
             return false;
         }
-        auto& state           = _threads[threadID];
-        if (state.phase == ThreadPhase::Ended) {
-            auto preservedSpectators = std::move(state.spectators);
-            state = ThreadState{};
-            state.spectators = std::move(preservedSpectators);
-        }
-        state.phase           = ThreadPhase::Claiming;
-        state.claimToken      = token;
-        state.claimedAt       = std::chrono::steady_clock::now();
-        state.intent          = it->second.intent;
-        state.intentHasBeenSet = true;
-        state.threadType      = it->second.threadType;
-        state.mainActors       = std::move(it->second.mainActors);
-        state.secondaryActors  = std::move(it->second.secondaryActors);
-        state.actorWillingness = std::move(it->second.actorWillingness);
-        state.isOStimNet       = true;
+        ClaimRecord rec = std::move(it->second);
+        rec.claimToken  = token;
+        rec.claimedAt   = std::chrono::steady_clock::now();
         _claimRecords.erase(it);
+        const Intent recIntent      = rec.intent;
+        const ThreadType recType    = rec.threadType;
+        _confirmedClaims[threadID]  = std::move(rec);
         SKSE::log::info("ThreadRegistry: ConfirmClaim token={} -> threadID={} intent={} threadType={}",
-            token, threadID, IntentToString(state.intent), ThreadTypeToString(state.threadType));
+            token, threadID, IntentToString(recIntent), ThreadTypeToString(recType));
         return true;
     }
 
-    // Called from HandleStart: if this threadID has a confirmed claim
-    // (phase == Claiming), transitions it to Active and returns true.
-    // Returns false when no pre-claimed entry exists (non-OStimNet path) or
+    // Called from HandleStart (or TryActivateClaimedThread when HandleStart ran first):
+    // if threadID has a confirmed claim in _confirmedClaims and a Pending entry in
+    // _threads, applies the claim metadata and transitions the thread to Active.
+    // Returns false when no confirmed claim exists (non-OStimNet path) or
     // when the claim is stale or does not overlap the thread's actors.
     bool ConsumeActiveClaim(int threadID) {
         std::lock_guard<std::recursive_mutex> lock(_mutex);
-        auto it = _threads.find(threadID);
-        if (it == _threads.end() || it->second.phase != ThreadPhase::Claiming) {
+        auto cit = _confirmedClaims.find(threadID);
+        if (cit == _confirmedClaims.end()) {
             return false;
         }
+        auto it = _threads.find(threadID);
+        if (it == _threads.end() || it->second.phase != ThreadPhase::Pending) {
+            return false;
+        }
+        ClaimRecord rec = std::move(cit->second);
+        _confirmedClaims.erase(cit);
+
         const auto now = std::chrono::steady_clock::now();
-        bool stale = (it->second.claimedAt.time_since_epoch().count() > 0) &&
-                     ((now - it->second.claimedAt) > kClaimMaxAge);
+        bool stale = (rec.claimedAt.time_since_epoch().count() > 0) &&
+                     ((now - rec.claimedAt) > kClaimMaxAge);
         bool actorMatch = true;
         if (!it->second.actors.formIDs.empty() &&
-            (!it->second.mainActors.empty() || !it->second.secondaryActors.empty())) {
+            (!rec.mainActors.empty() || !rec.secondaryActors.empty())) {
             auto matchesAny = [&](const std::vector<RE::Actor*>& list) {
                 for (const auto* actor : list) {
                     if (!actor) continue;
@@ -413,26 +423,27 @@ public:
                 }
                 return false;
             };
-            actorMatch = matchesAny(it->second.mainActors) || matchesAny(it->second.secondaryActors);
+            actorMatch = matchesAny(rec.mainActors) || matchesAny(rec.secondaryActors);
         }
         if (stale || !actorMatch) {
             SKSE::log::warn(
-                "ThreadRegistry: discarding stale/mismatched Claiming entry for threadID={} (stale={}, actorMatch={})",
+                "ThreadRegistry: discarding stale/mismatched confirmed claim for threadID={} (stale={}, actorMatch={})",
                 threadID, stale, actorMatch);
             it->second.phase            = ThreadPhase::Pending;
             it->second.pendingSince     = now;
-            it->second.claimToken       = -1;
-            it->second.intent           = Intent::Unset;
-            it->second.intentHasBeenSet = false;
-            it->second.threadType       = ThreadType::Unset;
-            it->second.mainActors.clear();
-            it->second.secondaryActors.clear();
-            it->second.actorWillingness.clear();
-            it->second.isOStimNet       = false;
             return false;
         }
-        it->second.phase = ThreadPhase::Active;
-        it->second.lastWillingnessEvalAt = now;
+        it->second.claimToken              = rec.claimToken;
+        it->second.claimedAt               = rec.claimedAt;
+        it->second.intent                  = rec.intent;
+        it->second.intentHasBeenSet        = true;
+        it->second.threadType              = rec.threadType;
+        it->second.mainActors              = std::move(rec.mainActors);
+        it->second.secondaryActors         = std::move(rec.secondaryActors);
+        it->second.actorWillingness        = std::move(rec.actorWillingness);
+        it->second.isOStimNet              = true;
+        it->second.phase                   = ThreadPhase::Active;
+        it->second.lastWillingnessEvalAt   = now;
         it->second.willingnessEvalInFlight = false;
         NormalizeThreadWillingnessUnlocked(it->second);
         ClearPendingWillingnessForActorsUnlocked(it->second.actors.formIDs);
@@ -476,22 +487,28 @@ public:
 
     void DiscardPendingClaimsForActors(const std::vector<uint32_t>& threadActorFormIDs) {
         std::lock_guard<std::recursive_mutex> lock(_mutex);
-        for (auto it = _claimRecords.begin(); it != _claimRecords.end();) {
-            bool matched = false;
-            auto checkList = [&](const std::vector<RE::Actor*>& list) {
-                for (const auto* actor : list) {
-                    if (!actor) continue;
-                    uint32_t fid = static_cast<uint32_t>(actor->GetFormID());
-                    if (std::find(threadActorFormIDs.begin(), threadActorFormIDs.end(), fid) != threadActorFormIDs.end()) {
-                        return true;
-                    }
+        auto checkList = [&](const std::vector<RE::Actor*>& list) {
+            for (const auto* actor : list) {
+                if (!actor) continue;
+                uint32_t fid = static_cast<uint32_t>(actor->GetFormID());
+                if (std::find(threadActorFormIDs.begin(), threadActorFormIDs.end(), fid) != threadActorFormIDs.end()) {
+                    return true;
                 }
-                return false;
-            };
-            matched = checkList(it->second.mainActors) || checkList(it->second.secondaryActors);
-            if (matched) {
+            }
+            return false;
+        };
+        for (auto it = _claimRecords.begin(); it != _claimRecords.end();) {
+            if (checkList(it->second.mainActors) || checkList(it->second.secondaryActors)) {
                 SKSE::log::info("ThreadRegistry: discarding redundant pending claim token={} (handled by continuation)", it->first);
                 it = _claimRecords.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        for (auto it = _confirmedClaims.begin(); it != _confirmedClaims.end();) {
+            if (checkList(it->second.mainActors) || checkList(it->second.secondaryActors)) {
+                SKSE::log::info("ThreadRegistry: discarding redundant confirmed claim for threadID={} (handled by continuation)", it->first);
+                it = _confirmedClaims.erase(it);
             } else {
                 ++it;
             }
@@ -574,6 +591,9 @@ public:
         std::lock_guard<std::recursive_mutex> lock(_mutex);
         auto qit = _queuedStartEvents.find(threadID);
         if (qit != _queuedStartEvents.end() && qit->second > 0) {
+            return true;
+        }
+        if (_confirmedClaims.contains(threadID)) {
             return true;
         }
         auto it = _threads.find(threadID);
@@ -809,13 +829,14 @@ public:
         return it != _threads.end() ? it->second.actors.formIDs : std::vector<uint32_t>{};
     }
 
-    // Returns true once FetchAndStoreActors has been called for this thread
-    // (i.e. HandleStart has fired). False for pre-start Claiming entries and
-    // threads not yet registered.
+    // Returns true once HandleStart has registered actors for a new Pending thread
+    // awaiting claim activation. False for Ended/Active threads or threads not yet started.
     bool HasStarted(int threadID) const {
         std::lock_guard<std::recursive_mutex> lock(_mutex);
         auto it = _threads.find(threadID);
-        return it != _threads.end() && !it->second.actors.formIDs.empty();
+        return it != _threads.end() &&
+               it->second.phase == ThreadPhase::Pending &&
+               !it->second.actors.formIDs.empty();
     }
 
     // Returns true if any thread is currently in the Pending or Active phase.
@@ -2058,17 +2079,25 @@ public:
     }
 
     // Call from HandleEnd to free all per-thread state.
-    // Also discards any orphaned claim record for this threadID.
-    void ClearThread(int threadID) {
+    // Preserves any freshly confirmed incoming claim in _confirmedClaims for a
+    // replacement thread reusing this threadID unless clearConfirmedClaim is true
+    // or the confirmed claim belongs to the exact same token being cleared.
+    void ClearThread(int threadID, bool clearConfirmedClaim = false) {
         std::lock_guard<std::recursive_mutex> lock(_mutex);
         ClearNonInterruptedCuesForThread(threadID);
+        int clearedToken = -1;
         auto it = _threads.find(threadID);
         if (it != _threads.end()) {
-            int tok = it->second.claimToken;
-            if (tok != -1) _claimRecords.erase(tok);
+            clearedToken = it->second.claimToken;
+            if (clearedToken != -1) _claimRecords.erase(clearedToken);
             for (const auto& [specID, targetID] : it->second.spectators)
                 _alreadyNotified.erase(specID);
             _threads.erase(it);
+        }
+        auto cit = _confirmedClaims.find(threadID);
+        if (cit != _confirmedClaims.end() &&
+            (clearConfirmedClaim || (clearedToken != -1 && cit->second.claimToken == clearedToken))) {
+            _confirmedClaims.erase(cit);
         }
     }
 
@@ -2077,6 +2106,7 @@ public:
         std::lock_guard<std::recursive_mutex> lock(_mutex);
         _threads.clear();
         _claimRecords.clear();
+        _confirmedClaims.clear();
         _pendingWillingness.clear();
         _queuedStartEvents.clear();
         _alreadyNotified.clear();
@@ -2125,7 +2155,7 @@ public:
     DebugRegistryOverview GetDebugOverview() const {
         std::lock_guard<std::recursive_mutex> lock(_mutex);
         DebugRegistryOverview out;
-        out.pendingClaimCount = _claimRecords.size();
+        out.pendingClaimCount = _claimRecords.size() + _confirmedClaims.size();
         out.activeCueCount    = _actorCues.size();
         out.threads.reserve(_threads.size());
 
@@ -2186,6 +2216,7 @@ private:
     // moves it into _threads keyed by the real threadID.
     // -----------------------------------------------------------------
     struct ClaimRecord {
+        int                                            claimToken      = -1;
         Intent                                         intent          = Intent::Unset;
         ThreadType                                     threadType      = ThreadType::Sexual;
         std::vector<RE::Actor*>                        mainActors;
@@ -2505,6 +2536,7 @@ private:
     mutable std::recursive_mutex                             _mutex;
     int _nextClaimToken = 1;
     std::unordered_map<int, ClaimRecord>                     _claimRecords;       // token  -> pre-start data
+    std::unordered_map<int, ClaimRecord>                     _confirmedClaims;    // threadID -> confirmed claim awaiting HandleStart
     std::unordered_map<uint32_t, PendingWillingnessEntry>    _pendingWillingness; // formID -> freshly evaluated willingness
     std::unordered_map<int, ThreadState>                     _threads;            // threadID -> runtime state
     std::unordered_map<int, uint32_t>     _queuedStartEvents; // threadID -> in-flight ostim_thread_start AddTask count
