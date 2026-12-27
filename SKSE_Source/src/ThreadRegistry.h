@@ -181,6 +181,87 @@ struct CapturedActorPhysicalTraits {
     bool        bodyPartsChecked = false;
 };
 
+// -------------------------------------------------------------------------
+// Per-actor willingness signal preserved from consent evaluations.
+//
+// Jev `noul` consent evaluations use 0.50 as the pass boundary and 0.75 as
+// the enthusiastic boundary:
+//   - score <  0.50  -> refused / excluded (not added to thread)
+//   - 0.50 <= score < 0.75 -> Neutral (consented; prompt amplifiers stay off)
+//   - score >= 0.75 -> Enthusiastic (strongly willing; prompt amplifiers on)
+//   - aggressive secondary (victim) -> Forced (non-consensual)
+//   - player character -> Player (player agency; unless Forced in aggressive)
+//   - unevaluated (external / chat LLM / direct bypass) -> Unknown
+// -------------------------------------------------------------------------
+inline constexpr double kWillingnessPassThreshold         = 0.50;
+inline constexpr double kWillingnessEnthusiasticThreshold = 0.75;
+// Mid-thread re-evaluation hysteresis thresholds (evaluating "clearly eager" vs "neutral"):
+inline constexpr double kMidThreadWarmUpThreshold         = 0.65;
+inline constexpr double kMidThreadPullBackThreshold       = 0.35;
+
+enum class WillingnessStance {
+    Unknown = 0,
+    Enthusiastic,
+    Neutral,
+    Forced,
+    Player
+};
+
+inline const char* WillingnessStanceToString(WillingnessStance s) {
+    switch (s) {
+        case WillingnessStance::Enthusiastic: return "enthusiastic";
+        case WillingnessStance::Neutral:      return "neutral";
+        case WillingnessStance::Forced:       return "forced";
+        case WillingnessStance::Player:       return "player";
+        default:                              return "unknown";
+    }
+}
+
+inline WillingnessStance WillingnessStanceFromString(const std::string& s) {
+    std::string lower = s;
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (lower == "enthusiastic") return WillingnessStance::Enthusiastic;
+    if (lower == "neutral")      return WillingnessStance::Neutral;
+    if (lower == "forced")       return WillingnessStance::Forced;
+    if (lower == "player")       return WillingnessStance::Player;
+    return WillingnessStance::Unknown;
+}
+
+inline WillingnessStance DeriveWillingnessStance(double score, bool isPlayer, bool isAggressiveVictim) {
+    if (isAggressiveVictim) return WillingnessStance::Forced;
+    if (isPlayer)           return WillingnessStance::Player;
+    if (score < 0.0)        return WillingnessStance::Unknown;
+    return (score >= kWillingnessEnthusiasticThreshold)
+        ? WillingnessStance::Enthusiastic
+        : WillingnessStance::Neutral;
+}
+
+struct ActorWillingness {
+    double            score  = -1.0;  // evaluated Jev noul probability [0.0..1.0], or -1.0 if not scored
+    WillingnessStance stance = WillingnessStance::Unknown;
+};
+
+struct ActorWillingnessEntry {
+    uint32_t          formID = 0;
+    std::string       name;
+    std::string       role;           // "main" or "secondary"
+    WillingnessStance stance = WillingnessStance::Unknown;
+    double            score  = -1.0;
+};
+
+struct ThreadWillingnessSummary {
+    std::vector<ActorWillingnessEntry> entries;
+    std::vector<uint32_t>              neutralFormIDs;
+    std::string                        neutralActorNames;
+    std::string                        neutralMainActorNames;
+    std::string                        neutralSecondaryActorNames;
+    bool                               hasNeutralParticipant = false;
+    bool                               mainNeutral           = false;
+    bool                               secondaryNeutral      = false;
+    bool                               allSecondaryNeutral   = false;
+};
+
 struct EncounterStopSnapshot {
     int                        threadID     = -1;
     bool                       isOStimNet   = false;
@@ -190,6 +271,7 @@ struct EncounterStopSnapshot {
     std::string                actorNames;
     std::string                mainActorNames;
     std::string                secondaryActorNames;
+    std::string                neutralActorNames;
     std::vector<uint32_t>      actorFormIDs;
     RE::FormID                 speakerFormID = 0;
     std::string                speakerName;
@@ -242,13 +324,14 @@ public:
 
         int token = _nextClaimToken++;
         auto& rec = _claimRecords[token];
-        rec.intent          = intent;
-        rec.threadType      = (threadType == ThreadType::Unset) ? ThreadType::Sexual : threadType;
-        rec.mainActors      = std::move(mainActors);
-        rec.secondaryActors = std::move(secondaryActors);
-        rec.claimedAt       = now;
-        SKSE::log::info("ThreadRegistry: AllocateClaimToken -> token={} intent={} threadType={}",
-            token, IntentToString(intent), ThreadTypeToString(rec.threadType));
+        rec.intent           = intent;
+        rec.threadType       = (threadType == ThreadType::Unset) ? ThreadType::Sexual : threadType;
+        rec.mainActors       = std::move(mainActors);
+        rec.secondaryActors  = std::move(secondaryActors);
+        rec.claimedAt        = now;
+        rec.actorWillingness = ResolvePendingWillingnessUnlocked(rec.mainActors, rec.secondaryActors, intent);
+        SKSE::log::info("ThreadRegistry: AllocateClaimToken -> token={} intent={} threadType={} willingnessEntries={}",
+            token, IntentToString(intent), ThreadTypeToString(rec.threadType), rec.actorWillingness.size());
         return token;
     }
 
@@ -292,9 +375,10 @@ public:
         state.intent          = it->second.intent;
         state.intentHasBeenSet = true;
         state.threadType      = it->second.threadType;
-        state.mainActors      = std::move(it->second.mainActors);
-        state.secondaryActors = std::move(it->second.secondaryActors);
-        state.isOStimNet      = true;
+        state.mainActors       = std::move(it->second.mainActors);
+        state.secondaryActors  = std::move(it->second.secondaryActors);
+        state.actorWillingness = std::move(it->second.actorWillingness);
+        state.isOStimNet       = true;
         _claimRecords.erase(it);
         SKSE::log::info("ThreadRegistry: ConfirmClaim token={} -> threadID={} intent={} threadType={}",
             token, threadID, IntentToString(state.intent), ThreadTypeToString(state.threadType));
@@ -343,10 +427,15 @@ public:
             it->second.threadType       = ThreadType::Unset;
             it->second.mainActors.clear();
             it->second.secondaryActors.clear();
+            it->second.actorWillingness.clear();
             it->second.isOStimNet       = false;
             return false;
         }
         it->second.phase = ThreadPhase::Active;
+        it->second.lastWillingnessEvalAt = now;
+        it->second.willingnessEvalInFlight = false;
+        NormalizeThreadWillingnessUnlocked(it->second);
+        ClearPendingWillingnessForActorsUnlocked(it->second.actors.formIDs);
         SKSE::log::info("ThreadRegistry: ConsumeActiveClaim threadID={} -> Active", threadID);
         return true;
     }
@@ -422,6 +511,8 @@ public:
         it->second.phase = phase;
         if (phase == ThreadPhase::Pending)
             it->second.pendingSince = std::chrono::steady_clock::now();
+        else if (phase == ThreadPhase::Active && it->second.lastWillingnessEvalAt.time_since_epoch().count() == 0)
+            it->second.lastWillingnessEvalAt = std::chrono::steady_clock::now();
         SKSE::log::info("ThreadRegistry: thread {} -> {}", threadID, ThreadPhaseToString(phase));
     }
 
@@ -802,9 +893,21 @@ public:
     void SetIntent(int threadID, Intent intent) {
         std::lock_guard<std::recursive_mutex> lock(_mutex);
         SKSE::log::info("ThreadRegistry: thread {} SetIntent -> {}", threadID, IntentToString(intent));
-        auto& state         = _threads[threadID];
-        state.intent        = intent;
-        state.intentHasBeenSet = true;
+        auto& state             = _threads[threadID];
+        const Intent prevIntent = state.intent;
+        state.intent            = intent;
+        state.intentHasBeenSet  = true;
+        if (prevIntent == Intent::Aggressive && intent != Intent::Aggressive) {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            const uint32_t playerFID = player ? static_cast<uint32_t>(player->GetFormID()) : 0;
+            for (auto& [fid, w] : state.actorWillingness) {
+                if (w.stance == WillingnessStance::Forced) {
+                    w.stance = (fid == playerFID) ? WillingnessStance::Player : WillingnessStance::Unknown;
+                    w.score  = -1.0;
+                }
+            }
+        }
+        NormalizeThreadWillingnessUnlocked(state);
     }
 
     Intent GetIntent(int threadID) const {
@@ -865,6 +968,7 @@ public:
             state.overrideThreadType = ThreadType::Unset;
             state.overrideMainActors.clear();
             state.overrideSecondaryActors.clear();
+            state.overrideWillingness.clear();
         }
     }
 
@@ -887,10 +991,164 @@ public:
         state.overrideThreadType      = overrideThreadType;
         state.overrideMainActors      = std::move(mainActors);
         state.overrideSecondaryActors = std::move(secondaryActors);
-        SKSE::log::info("ThreadRegistry: SetContinuationOverride thread={} intent={} overrideType={} main={} secondary={}",
+        state.overrideWillingness     = ResolvePendingWillingnessUnlocked(
+            state.overrideMainActors, state.overrideSecondaryActors,
+            intent != Intent::Unset ? intent : state.intent,
+            /*onlyFreshPending=*/true);
+        SKSE::log::info("ThreadRegistry: SetContinuationOverride thread={} intent={} overrideType={} main={} secondary={} overrideWillingness={}",
             threadID, IntentToString(intent), ThreadTypeToString(overrideThreadType),
             FormatActorNames(state.overrideMainActors),
-            FormatActorNames(state.overrideSecondaryActors));
+            FormatActorNames(state.overrideSecondaryActors),
+            state.overrideWillingness.size());
+    }
+
+    // =========================================================================
+    // Per-actor willingness storage & summary
+    // =========================================================================
+
+    void RecordPendingWillingness(const std::unordered_map<uint32_t, ActorWillingness>& entries) {
+        if (entries.empty()) return;
+        std::lock_guard<std::recursive_mutex> lock(_mutex);
+        const auto now = std::chrono::steady_clock::now();
+        PruneExpiredPendingWillingnessUnlocked(now);
+        for (const auto& [fid, w] : entries) {
+            if (fid == 0) continue;
+            _pendingWillingness[fid] = PendingWillingnessEntry{w, now};
+        }
+    }
+
+    void ClearPendingWillingnessForActors(const std::vector<uint32_t>& formIDs) {
+        if (formIDs.empty()) return;
+        std::lock_guard<std::recursive_mutex> lock(_mutex);
+        ClearPendingWillingnessForActorsUnlocked(formIDs);
+    }
+
+    void ClearPendingWillingnessForActors(const std::vector<RE::Actor*>& actors) {
+        std::vector<uint32_t> fids;
+        fids.reserve(actors.size());
+        for (RE::Actor* a : actors) {
+            if (a) fids.push_back(static_cast<uint32_t>(a->GetFormID()));
+        }
+        ClearPendingWillingnessForActors(fids);
+    }
+
+    void ApplyPendingWillingnessToThread(int threadID) {
+        std::lock_guard<std::recursive_mutex> lock(_mutex);
+        auto it = _threads.find(threadID);
+        if (it == _threads.end()) return;
+        auto& state = it->second;
+        auto resolved = ResolvePendingWillingnessUnlocked(
+            state.mainActors, state.secondaryActors, state.intent, /*onlyFreshPending=*/true);
+        for (const auto& [fid, w] : resolved) {
+            state.actorWillingness[fid] = w;
+        }
+        NormalizeThreadWillingnessUnlocked(state);
+        ClearPendingWillingnessForActorsUnlocked(state.actors.formIDs);
+    }
+
+    ActorWillingness GetActorWillingnessForActor(int threadID, uint32_t formID) const {
+        if (formID == 0) return {};
+        std::lock_guard<std::recursive_mutex> lock(_mutex);
+        auto it = _threads.find(threadID);
+        if (it == _threads.end()) return {};
+        const auto& state = it->second;
+        auto wit = state.actorWillingness.find(formID);
+        ActorWillingness res = (wit != state.actorWillingness.end()) ? wit->second : ActorWillingness{};
+        if (state.intent == Intent::Aggressive && IsActorInList(state.secondaryActors, formID)) {
+            res.stance = WillingnessStance::Forced;
+            return res;
+        }
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (player && player->GetFormID() == formID) {
+            res.stance = WillingnessStance::Player;
+        }
+        return res;
+    }
+
+    ThreadWillingnessSummary BuildWillingnessSummary(int threadID) const {
+        std::lock_guard<std::recursive_mutex> lock(_mutex);
+        ThreadWillingnessSummary summary;
+        auto it = _threads.find(threadID);
+        if (it == _threads.end()) return summary;
+        return BuildWillingnessSummaryUnlocked(it->second);
+    }
+
+    // Attempts to claim the mid-thread willingness re-evaluation slot for `threadID`.
+    // Returns false if the thread is not an active consensual Sexual/Dance thread,
+    // is undressing, already has an eval in flight, or is within `cooldownSeconds`.
+    bool TryBeginWillingnessEval(int threadID, int cooldownSeconds = 20) {
+        std::lock_guard<std::recursive_mutex> lock(_mutex);
+        auto it = _threads.find(threadID);
+        if (it == _threads.end()) return false;
+        auto& state = it->second;
+        if (state.phase != ThreadPhase::Active || !state.isOStimNet || state.isUndressing) return false;
+        if (state.threadType != ThreadType::Sexual && state.threadType != ThreadType::Dance) return false;
+        if (state.intent == Intent::Aggressive) return false;
+        if (state.willingnessEvalInFlight) return false;
+
+        const auto now = std::chrono::steady_clock::now();
+        if (cooldownSeconds > 0 && state.lastWillingnessEvalAt.time_since_epoch().count() > 0) {
+            const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(now - state.lastWillingnessEvalAt).count();
+            if (elapsed < cooldownSeconds) return false;
+        }
+
+        state.willingnessEvalInFlight = true;
+        state.lastWillingnessEvalAt   = now;
+        return true;
+    }
+
+    void FinishWillingnessEval(int threadID) {
+        std::lock_guard<std::recursive_mutex> lock(_mutex);
+        auto it = _threads.find(threadID);
+        if (it == _threads.end()) return;
+        it->second.willingnessEvalInFlight = false;
+        it->second.lastWillingnessEvalAt   = std::chrono::steady_clock::now();
+    }
+
+    // Updates an NPC's willingness stance mid-thread using hysteresis so borderline scores
+    // around 0.50 don't flap back and forth:
+    //   - Neutral -> Enthusiastic when noul >= kMidThreadWarmUpThreshold (0.65)
+    //   - Enthusiastic -> Neutral when noul <= kMidThreadPullBackThreshold (0.35)
+    //   - Unknown -> Enthusiastic if noul >= 0.50, else Neutral
+    // Returns true if the stance actually changed.
+    bool UpdateActorWillingnessMidThread(
+        int threadID,
+        uint32_t formID,
+        double noulScore,
+        WillingnessStance& outOldStance,
+        WillingnessStance& outNewStance) {
+        outOldStance = WillingnessStance::Unknown;
+        outNewStance = WillingnessStance::Unknown;
+        if (formID == 0) return false;
+        std::lock_guard<std::recursive_mutex> lock(_mutex);
+        auto it = _threads.find(threadID);
+        if (it == _threads.end()) return false;
+        auto& state = it->second;
+        if (state.phase != ThreadPhase::Active || state.intent == Intent::Aggressive) return false;
+
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (player && static_cast<uint32_t>(player->GetFormID()) == formID) return false;
+
+        auto& entry = state.actorWillingness[formID];
+        outOldStance = entry.stance;
+        WillingnessStance next = entry.stance;
+        if (entry.stance == WillingnessStance::Neutral) {
+            if (noulScore >= kMidThreadWarmUpThreshold) {
+                next = WillingnessStance::Enthusiastic;
+            }
+        } else if (entry.stance == WillingnessStance::Enthusiastic) {
+            if (noulScore <= kMidThreadPullBackThreshold) {
+                next = WillingnessStance::Neutral;
+            }
+        } else if (entry.stance == WillingnessStance::Unknown) {
+            next = (noulScore >= kWillingnessPassThreshold)
+                ? WillingnessStance::Enthusiastic
+                : WillingnessStance::Neutral;
+        }
+        entry.score  = noulScore;
+        entry.stance = next;
+        outNewStance = next;
+        return outOldStance != outNewStance;
     }
 
     ThreadType ConsumeContinuationEscalatedFrom(int threadID) {
@@ -1275,7 +1533,9 @@ public:
 
         // Copy undressing state & encounter timeline — continuation always inherits predecessor's history.
         nw.isUndressing = (nw.lastEscalatedFrom != ThreadType::Unset) ? false : old.isUndressing;
+        const auto savedOverrideWillingness = old.overrideWillingness;
         if (oldThreadID != newThreadID) {
+            nw.actorWillingness       = old.actorWillingness;
             nw.playerCrimeGoldAtStart = old.playerCrimeGoldAtStart;
             nw.crimeGoldSnapshotted   = old.crimeGoldSnapshotted;
             nw.lastSceneID            = old.lastSceneID;
@@ -1286,10 +1546,28 @@ public:
             nw.pendingContextNote     = old.pendingContextNote;
             nw.transitionGen          = old.transitionGen + 1;
             nw.lastCommentAt          = old.lastCommentAt;
+            nw.lastWillingnessEvalAt  = old.lastWillingnessEvalAt;
             nw.capturedPhysicalTraits = old.capturedPhysicalTraits;
         } else {
             ++nw.transitionGen;
         }
+        nw.willingnessEvalInFlight = false;
+        for (const auto& [fid, w] : savedOverrideWillingness) {
+            nw.actorWillingness[fid] = w;
+        }
+        {
+            std::unordered_set<uint32_t> activeFids(nw.actors.formIDs.begin(), nw.actors.formIDs.end());
+            if (!activeFids.empty()) {
+                for (auto wit = nw.actorWillingness.begin(); wit != nw.actorWillingness.end();) {
+                    if (!activeFids.count(wit->first)) {
+                        wit = nw.actorWillingness.erase(wit);
+                    } else {
+                        ++wit;
+                    }
+                }
+            }
+        }
+        ClearPendingWillingnessForActorsUnlocked(nw.actors.formIDs);
 
         // Clear override fields and consumed continuation marker — for same-ID
         // continuations oldIt and nw reference the same entry, so clearing
@@ -1300,11 +1578,13 @@ public:
         oldIt->second.overrideThreadType = ThreadType::Unset;
         oldIt->second.overrideMainActors.clear();
         oldIt->second.overrideSecondaryActors.clear();
+        oldIt->second.overrideWillingness.clear();
         nw.continuation            = false;
         nw.overrideIntent          = Intent::Unset;
         nw.overrideThreadType      = ThreadType::Unset;
         nw.overrideMainActors.clear();
         nw.overrideSecondaryActors.clear();
+        nw.overrideWillingness.clear();
         nw.pulloutStallActive       = false;
         nw.pulloutEvaluationPending = false;
         nw.pulloutEvaluatedForCycle = false;
@@ -1384,6 +1664,7 @@ public:
                 FormatActorNames(nw.mainActors), FormatActorNames(nw.secondaryActors),
                 PulloutDecisionToString(nw.pulloutDecision));
         }
+        NormalizeThreadWillingnessUnlocked(nw);
     }
 
     // Resets stale per-run metadata on an existing threadID entry when a
@@ -1404,11 +1685,13 @@ public:
         state.isOStimNet               = false;
         state.mainActors.clear();
         state.secondaryActors.clear();
+        state.actorWillingness.clear();
         state.overrideIntent           = Intent::Unset;
         state.overrideThreadType       = ThreadType::Unset;
         state.lastEscalatedFrom        = ThreadType::Unset;
         state.overrideMainActors.clear();
         state.overrideSecondaryActors.clear();
+        state.overrideWillingness.clear();
         state.currentPosition.clear();
         state.currentSpeed             = -1;
         state.pulloutDecision          = PulloutDecision::Undecided;
@@ -1427,6 +1710,8 @@ public:
         state.capturedPhysicalTraits.clear();
         ++state.transitionGen;
         state.lastCommentAt            = {};
+        state.lastWillingnessEvalAt    = {};
+        state.willingnessEvalInFlight  = false;
     }
 
     // =========================================================================
@@ -1762,6 +2047,7 @@ public:
             snap.actorNames            = FormatActorList(state.actors.names);
             snap.mainActorNames        = FormatActorNames(state.mainActors);
             snap.secondaryActorNames   = FormatActorNames(state.secondaryActors);
+            snap.neutralActorNames     = BuildWillingnessSummaryUnlocked(state).neutralActorNames;
             snap.timeline              = state.timeline;
             snap.notablePhysicalTraits = FormatNotablePhysicalTraits(state);
             if (snap.mainActorNames.empty() && !state.actors.names.empty()) {
@@ -1791,6 +2077,7 @@ public:
         std::lock_guard<std::recursive_mutex> lock(_mutex);
         _threads.clear();
         _claimRecords.clear();
+        _pendingWillingness.clear();
         _queuedStartEvents.clear();
         _alreadyNotified.clear();
         _suppressedSpectators.clear();
@@ -1824,6 +2111,7 @@ public:
         std::vector<std::string>   actorNames;
         std::string                mainActorNames;
         std::string                secondaryActorNames;
+        std::string                neutralActorNames;
         std::string                notablePhysicalTraits;
         std::vector<TimelineEntry> timeline;
     };
@@ -1871,6 +2159,7 @@ public:
             snap.actorNames               = state.actors.names;
             snap.mainActorNames           = FormatActorNames(state.mainActors);
             snap.secondaryActorNames      = FormatActorNames(state.secondaryActors);
+            snap.neutralActorNames        = BuildWillingnessSummaryUnlocked(state).neutralActorNames;
             snap.notablePhysicalTraits    = FormatNotablePhysicalTraits(state);
             snap.timeline                 = state.timeline;
             out.threads.push_back(std::move(snap));
@@ -1884,18 +2173,25 @@ public:
     }
 
 private:
-    static constexpr auto kClaimMaxAge = std::chrono::seconds(120);
+    static constexpr auto kClaimMaxAge              = std::chrono::seconds(120);
+    static constexpr auto kPendingWillingnessMaxAge = std::chrono::seconds(180);
+
+    struct PendingWillingnessEntry {
+        ActorWillingness                      willingness;
+        std::chrono::steady_clock::time_point recordedAt{};
+    };
 
     // -----------------------------------------------------------------
     // Pre-start claim record — lives in _claimRecords until ConfirmClaim
     // moves it into _threads keyed by the real threadID.
     // -----------------------------------------------------------------
     struct ClaimRecord {
-        Intent                                intent          = Intent::Unset;
-        ThreadType                            threadType      = ThreadType::Sexual;
-        std::vector<RE::Actor*>               mainActors;
-        std::vector<RE::Actor*>               secondaryActors;
-        std::chrono::steady_clock::time_point claimedAt{};
+        Intent                                         intent          = Intent::Unset;
+        ThreadType                                     threadType      = ThreadType::Sexual;
+        std::vector<RE::Actor*>                        mainActors;
+        std::vector<RE::Actor*>                        secondaryActors;
+        std::unordered_map<uint32_t, ActorWillingness> actorWillingness;
+        std::chrono::steady_clock::time_point          claimedAt{};
     };
 
     struct ActorEntry {
@@ -1927,6 +2223,7 @@ private:
         bool                    isOStimNet       = false;
         std::vector<RE::Actor*> mainActors;
         std::vector<RE::Actor*> secondaryActors;
+        std::unordered_map<uint32_t, ActorWillingness> actorWillingness;
         // Continuation override: set by SetContinuationOverride() before an actor-add
         // hot-swap or escalation restart. When non-empty, CopyStateForContinuation uses
         // these values instead of copying from the old thread, and skips stale currentPosition.
@@ -1935,6 +2232,7 @@ private:
         ThreadType              lastEscalatedFrom      = ThreadType::Unset;
         std::vector<RE::Actor*> overrideMainActors;
         std::vector<RE::Actor*> overrideSecondaryActors;
+        std::unordered_map<uint32_t, ActorWillingness> overrideWillingness;
         // Per-thread spectators: spectatorFormID → targetActorFormID
         std::unordered_map<RE::FormID, RE::FormID> spectators;
 
@@ -1955,6 +2253,8 @@ private:
         std::string                pendingContextNote;
         uint64_t                   transitionGen = 0;
         std::chrono::steady_clock::time_point lastCommentAt{};
+        std::chrono::steady_clock::time_point lastWillingnessEvalAt{};
+        bool                       willingnessEvalInFlight = false;
         std::unordered_map<uint32_t, CapturedActorPhysicalTraits> capturedPhysicalTraits;
     };
 
@@ -2052,10 +2352,161 @@ private:
         vec.push_back(std::move(entry));
     }
 
-    mutable std::recursive_mutex          _mutex;
+    static bool IsActorInList(const std::vector<RE::Actor*>& list, uint32_t formID) {
+        for (const auto* a : list) {
+            if (a && static_cast<uint32_t>(a->GetFormID()) == formID) return true;
+        }
+        return false;
+    }
+
+    void PruneExpiredPendingWillingnessUnlocked(std::chrono::steady_clock::time_point now) {
+        for (auto it = _pendingWillingness.begin(); it != _pendingWillingness.end();) {
+            if (it->second.recordedAt.time_since_epoch().count() > 0 &&
+                (now - it->second.recordedAt) > kPendingWillingnessMaxAge) {
+                it = _pendingWillingness.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+
+    void ClearPendingWillingnessForActorsUnlocked(const std::vector<uint32_t>& formIDs) {
+        for (uint32_t fid : formIDs) {
+            _pendingWillingness.erase(fid);
+        }
+    }
+
+    std::unordered_map<uint32_t, ActorWillingness> ResolvePendingWillingnessUnlocked(
+        const std::vector<RE::Actor*>& mainActors,
+        const std::vector<RE::Actor*>& secondaryActors,
+        Intent intent,
+        bool onlyFreshPending = false) {
+        const auto now = std::chrono::steady_clock::now();
+        PruneExpiredPendingWillingnessUnlocked(now);
+        std::unordered_map<uint32_t, ActorWillingness> out;
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        const uint32_t playerFID = player ? static_cast<uint32_t>(player->GetFormID()) : 0;
+
+        auto collect = [&](const std::vector<RE::Actor*>& actors, bool isSecondary) {
+            for (const auto* a : actors) {
+                if (!a) continue;
+                const uint32_t fid = static_cast<uint32_t>(a->GetFormID());
+                if (fid == 0) continue;
+                auto pit = _pendingWillingness.find(fid);
+                const bool isAggVictim = (intent == Intent::Aggressive && isSecondary);
+                const bool isPl        = (fid == playerFID);
+                if (pit != _pendingWillingness.end()) {
+                    ActorWillingness w = pit->second.willingness;
+                    if (isAggVictim) w.stance = WillingnessStance::Forced;
+                    else if (isPl)   w.stance = WillingnessStance::Player;
+                    out[fid] = w;
+                } else if (!onlyFreshPending) {
+                    if (isAggVictim) {
+                        out[fid] = ActorWillingness{-1.0, WillingnessStance::Forced};
+                    } else if (isPl) {
+                        out[fid] = ActorWillingness{-1.0, WillingnessStance::Player};
+                    }
+                }
+            }
+        };
+        collect(mainActors, false);
+        collect(secondaryActors, true);
+        return out;
+    }
+
+    static void NormalizeThreadWillingnessUnlocked(ThreadState& state) {
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        const uint32_t playerFID = player ? static_cast<uint32_t>(player->GetFormID()) : 0;
+        const bool isAgg = (state.intent == Intent::Aggressive);
+
+        auto normalizeList = [&](const std::vector<RE::Actor*>& list, bool isSecondary) {
+            for (const auto* a : list) {
+                if (!a) continue;
+                const uint32_t fid = static_cast<uint32_t>(a->GetFormID());
+                if (fid == 0) continue;
+                if (isAgg && isSecondary) {
+                    auto& w = state.actorWillingness[fid];
+                    w.stance = WillingnessStance::Forced;
+                } else if (fid == playerFID) {
+                    auto& w = state.actorWillingness[fid];
+                    w.stance = WillingnessStance::Player;
+                }
+            }
+        };
+        normalizeList(state.mainActors, false);
+        normalizeList(state.secondaryActors, true);
+    }
+
+    static ThreadWillingnessSummary BuildWillingnessSummaryUnlocked(const ThreadState& state) {
+        ThreadWillingnessSummary summary;
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        const uint32_t playerFID = player ? static_cast<uint32_t>(player->GetFormID()) : 0;
+        const bool isAgg = (state.intent == Intent::Aggressive);
+
+        const auto& effectiveMain = state.mainActors.empty() ? state.actors.ptrs : state.mainActors;
+        const auto& effectiveSec  = state.secondaryActors;
+
+        std::unordered_set<uint32_t> seen;
+        std::vector<std::string> neutralAll;
+        std::vector<std::string> neutralMain;
+        std::vector<std::string> neutralSec;
+        size_t secTotal = 0;
+
+        auto processList = [&](const std::vector<RE::Actor*>& actors, const char* role, bool isSecondary) {
+            for (RE::Actor* a : actors) {
+                if (!a) continue;
+                const uint32_t fid = static_cast<uint32_t>(a->GetFormID());
+                if (fid == 0 || !seen.insert(fid).second) continue;
+                std::string name = GetActorDisplayName(a, "");
+                ActorWillingness w;
+                auto wit = state.actorWillingness.find(fid);
+                if (wit != state.actorWillingness.end()) {
+                    w = wit->second;
+                }
+                if (isAgg && isSecondary) {
+                    w.stance = WillingnessStance::Forced;
+                } else if (fid == playerFID) {
+                    w.stance = WillingnessStance::Player;
+                }
+
+                ActorWillingnessEntry entry;
+                entry.formID = fid;
+                entry.name   = name;
+                entry.role   = role;
+                entry.stance = w.stance;
+                entry.score  = w.score;
+                summary.entries.push_back(entry);
+
+                if (isSecondary) ++secTotal;
+                if (w.stance == WillingnessStance::Neutral) {
+                    summary.neutralFormIDs.push_back(fid);
+                    if (!name.empty()) {
+                        neutralAll.push_back(name);
+                        if (isSecondary) neutralSec.push_back(name);
+                        else             neutralMain.push_back(name);
+                    }
+                    summary.hasNeutralParticipant = true;
+                    if (isSecondary) summary.secondaryNeutral = true;
+                    else             summary.mainNeutral      = true;
+                }
+            }
+        };
+
+        processList(effectiveMain, "main", false);
+        processList(effectiveSec, "secondary", true);
+
+        summary.neutralActorNames          = FormatActorList(neutralAll);
+        summary.neutralMainActorNames      = FormatActorList(neutralMain);
+        summary.neutralSecondaryActorNames = FormatActorList(neutralSec);
+        summary.allSecondaryNeutral        = (secTotal > 0 && neutralSec.size() == secTotal);
+        return summary;
+    }
+
+    mutable std::recursive_mutex                             _mutex;
     int _nextClaimToken = 1;
-    std::unordered_map<int, ClaimRecord>  _claimRecords;  // token  -> pre-start data
-    std::unordered_map<int, ThreadState>  _threads;       // threadID -> runtime state
+    std::unordered_map<int, ClaimRecord>                     _claimRecords;       // token  -> pre-start data
+    std::unordered_map<uint32_t, PendingWillingnessEntry>    _pendingWillingness; // formID -> freshly evaluated willingness
+    std::unordered_map<int, ThreadState>                     _threads;            // threadID -> runtime state
     std::unordered_map<int, uint32_t>     _queuedStartEvents; // threadID -> in-flight ostim_thread_start AddTask count
     // Global scan-dedup: spectatorFormIDs that have been assigned (ostimnet_add_spectator fired).
     // Not per-thread because a spectator can only watch one thread at a time.

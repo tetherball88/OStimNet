@@ -986,6 +986,9 @@ std::string BuildDiagnosticsText(const std::string& note,
         os << "  Spectators:        " << t.spectatorCount
            << " | Main: [" << t.mainActorNames << "]"
            << " | Secondary: [" << t.secondaryActorNames << "]\n";
+        if (!t.neutralActorNames.empty()) {
+            os << "  NeutralActors:     " << t.neutralActorNames << "\n";
+        }
         if (!t.notablePhysicalTraits.empty()) {
             os << "  PhysicalTraits:    " << t.notablePhysicalTraits << "\n";
         }

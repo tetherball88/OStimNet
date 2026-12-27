@@ -51,7 +51,7 @@
         - No dealbreakers: exclusive commitment to someone absent, or strong moral opposition to the act
         - "No reason to refuse" is not sufficient — positive emotional investment toward at least one participant must be present
 
-        If the most recent relevant `dialogue` or `npc_thoughts` from this participant clearly permits or welcomes the interaction, treat willingness for this participant as fully satisfied and skip all remaining conditions.
+        Recent `dialogue` or `npc_thoughts` satisfy willingness only if they reflect genuine willingness; when outward `dialogue` and `npc_thoughts` conflict, trust `npc_thoughts`.
     {% elif currentIntent == "lustful" %}
         **Non-inviter current participants** accept the invitee(s) only if ALL hold:
         - No hostility or disgust toward any invitee (mild dislike is acceptable if overridden by physical interest)
@@ -63,7 +63,7 @@
         - At least one positive motivation: physical attraction or desire toward at least one participant, adventurous or hedonistic personality, or explicit willingness in recent dialogue
         - No dealbreakers: exclusive emotional commitments that would be violated by casual sex
 
-        If the most recent relevant `dialogue` or `npc_thoughts` from this participant clearly permits or welcomes the interaction, treat willingness for this participant as fully satisfied and skip all remaining conditions.
+        Recent `dialogue` or `npc_thoughts` satisfy willingness only if they reflect genuine willingness; when outward `dialogue` and `npc_thoughts` conflict, trust `npc_thoughts`.
     {% elif currentIntent == "transactional" %}
         **Non-inviter current participants** accept the invitee(s) if:
         - They would accept the invitee(s) in the available role (provider or recipient)
@@ -74,7 +74,7 @@
         - **As service provider:** They have a material motivation (coin, favor, leverage, desperation), no strong moral opposition to the act, and no active hostility toward current participants that would override the material benefit
         - **As service recipient:** They have desire or demand for the service and the means or willingness to provide the agreed benefit
 
-        If the most recent relevant `dialogue` or `npc_thoughts` from participant clearly permits or welcomes their role in the interaction, treat willingness for this participant as fully satisfied and skip all remaining conditions.
+        Recent `dialogue` or `npc_thoughts` satisfy willingness when they reflect genuine agreement to the bargain; when outward `dialogue` and `npc_thoughts` conflict, trust `npc_thoughts`.
     {% elif currentIntent == "dom" %}
         **Non-inviter current participants** accept the invitee(s) only if:
         - They would accept the invitee(s) into their established dynamic in a specific role
@@ -86,7 +86,7 @@
         - No hard limits or prior trauma that makes this dynamic unsafe for them
         - No personality so incompatible with their assigned role that they would refuse even if asked
 
-        If the most recent relevant `dialogue` or `npc_thoughts` from this participant clearly accepts the required power dynamic, treat willingness for this participant as fully satisfied and skip all remaining conditions.
+        Recent `dialogue` or `npc_thoughts` satisfy willingness only if they reflect genuine acceptance of the required power dynamic; when outward `dialogue` and `npc_thoughts` conflict, trust `npc_thoughts`.
     {% elif currentIntent == "aggressive" %}
         {% if enableAggressiveIntent %}
             Both sides are evaluated asymmetrically — victim consent is never evaluated:
@@ -103,10 +103,10 @@
 {% if checkCurrentConsent %}
     [ question current_accept noul ]
         {{ inviterName }} is inviting {{ inviteeNames }} to join the ongoing `{{ currentIntent }}` sexual scene.
-        Evaluate whether the non-inviter current participant(s) ({{ otherCurrentNames }}) accept {{ inviteeNames }} joining based on the Acceptance Rules in `ongoing_scene`, `participants`, and `recent_events`.
+        Evaluate whether the non-inviter current participant(s) ({{ otherCurrentNames }}) genuinely accept {{ inviteeNames }} joining based on the Acceptance Rules in `ongoing_scene`, `participants`, and `recent_events`. When outward `dialogue` and `npc_thoughts` conflict, trust `npc_thoughts`.
         [ criteria ]
-            true: {{ otherCurrentNames }} accept {{ inviteeNames }} joining the scene
-            false: {{ otherCurrentNames }} refuse and do not accept {{ inviteeNames }} joining the scene
+            true: {{ otherCurrentNames }} genuinely accept {{ inviteeNames }} joining the scene
+            false: {{ otherCurrentNames }} are unwilling or refuse {{ inviteeNames }} joining the scene
         [ end criteria ]
     [ end question ]
 {% endif %}
@@ -114,12 +114,21 @@
 {% for inv in inviteesList %}
     {% if not inv.isPlayer %}
         [ question willing_{{ inv.key }} noul ]
-            {{ inviterName }} is inviting {{ inv.name }} to join the ongoing `{{ currentIntent }}` sexual scene with {{ currentActorNames }}.
-            Evaluate whether {{ inv.name }} is willing to join based on the Willingness Rules in `ongoing_scene`, `participants`, and `recent_events`.
+            {% if currentIntent == "aggressive" %}
+            {{ inviterName }} is pulling {{ inv.name }} into the ongoing `aggressive` sexual scene with {{ currentActorNames }}.
+            Evaluate whether {{ inv.name }} is included based on the `aggressive` rules in `ongoing_scene`, `participants`, and `recent_events`.
             [ criteria ]
-                true: {{ inv.name }} is willing to join the scene
-                false: {{ inv.name }} is unwilling and declines the invitation
+                true: {{ inv.name }} is included in the `aggressive` scene (as aggressor or overpowered victim)
+                false: {{ inv.name }} is not included in the scene
             [ end criteria ]
+            {% else %}
+            {{ inviterName }} is inviting {{ inv.name }} to join the ongoing `{{ currentIntent }}` sexual scene with {{ currentActorNames }}.
+            Evaluate whether {{ inv.name }} genuinely consents and is willing to join based on the Willingness Rules in `ongoing_scene`, `participants`, and `recent_events`. When outward `dialogue` and `npc_thoughts` conflict, trust `npc_thoughts`.
+            [ criteria ]
+                true: {{ inv.name }} genuinely consents and is willing to join the scene
+                false: {{ inv.name }} is unwilling or declines the invitation
+            [ end criteria ]
+            {% endif %}
         [ end question ]
     {% endif %}
 {% endfor %}

@@ -1013,6 +1013,15 @@ namespace OStimNet {
             }
         }
 
+        std::vector<uint32_t> participantFIDs;
+        participantFIDs.reserve(mainActors.size() + secondaryActors.size());
+        for (RE::Actor* a : mainActors) {
+            if (a) participantFIDs.push_back(static_cast<uint32_t>(a->GetFormID()));
+        }
+        for (RE::Actor* a : secondaryActors) {
+            if (a) participantFIDs.push_back(static_cast<uint32_t>(a->GetFormID()));
+        }
+
         UI::ModalManager::GetSingleton().ShowModal(
             std::move(req),
             [this,
@@ -1020,6 +1029,7 @@ namespace OStimNet {
              stackID,
              expectedEpoch,
              keys,
+             participantFIDs,
              normalSec,
              declineSec,
              actionTypeLower,
@@ -1047,6 +1057,7 @@ namespace OStimNet {
 
                 if (resp.aborted) {
                     SetCooldownAll(keys, normalSec);
+                    ThreadDataStore::GetSingleton().ClearPendingWillingnessForActors(participantFIDs);
                     resolveLatent(1);
                     return;
                 }
@@ -1059,6 +1070,7 @@ namespace OStimNet {
 
                 if (resp.buttonId == "decline_explain") {
                     SetCooldownAll(keys, declineSec);
+                    ThreadDataStore::GetSingleton().ClearPendingWillingnessForActors(participantFIDs);
 
                     const std::string declineMsg = BuildDeclineMsg(
                         actionTypeLower,
@@ -1110,6 +1122,7 @@ namespace OStimNet {
 
                 // Cancel or fallback
                 SetCooldownAll(keys, declineSec);
+                ThreadDataStore::GetSingleton().ClearPendingWillingnessForActors(participantFIDs);
                 resolveLatent(1);
             });
 

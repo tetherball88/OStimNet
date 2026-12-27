@@ -543,6 +543,33 @@ nlohmann::json BuildSceneJson(const OStimNet::ThreadDataStore::ActiveSceneInfo& 
     s["secondaryActors"]     = std::move(secondaryActors);
     s["secondaryActorNames"] = OStimNet::FormatActorList(secondaryActorNames);
 
+    const auto wSummary = store.BuildWillingnessSummary(scene.threadID);
+    auto willingnessArr = nlohmann::json::array();
+    auto neutralUUIDs   = nlohmann::json::array();
+    for (const auto& entry : wSummary.entries) {
+        const uint64_t uuid = ActorRefIDToUUID(entry.formID);
+        if (uuid == 0) continue;
+        nlohmann::json item;
+        item["actorUUID"] = uuid;
+        item["name"]      = entry.name;
+        item["role"]      = entry.role;
+        item["stance"]    = OStimNet::WillingnessStanceToString(entry.stance);
+        item["score"]     = entry.score;
+        willingnessArr.push_back(std::move(item));
+        if (entry.stance == OStimNet::WillingnessStance::Neutral) {
+            neutralUUIDs.push_back(uuid);
+        }
+    }
+    s["actorWillingness"]           = std::move(willingnessArr);
+    s["neutralActors"]              = std::move(neutralUUIDs);
+    s["neutralActorNames"]          = wSummary.neutralActorNames;
+    s["neutralMainActorNames"]      = wSummary.neutralMainActorNames;
+    s["neutralSecondaryActorNames"] = wSummary.neutralSecondaryActorNames;
+    s["hasNeutralParticipant"]      = wSummary.hasNeutralParticipant;
+    s["mainNeutral"]                = wSummary.mainNeutral;
+    s["secondaryNeutral"]           = wSummary.secondaryNeutral;
+    s["allSecondaryNeutral"]        = wSummary.allSecondaryNeutral;
+
     return s;
 }
 
@@ -1420,25 +1447,50 @@ void Register() {
 
     static bool s_dialogueCallbacksRegistered = false;
     if (!s_dialogueCallbacksRegistered && PublicRegisterEventCallback) {
-        auto onDialogueRegistered = [](const char* eventJson) {
-            if (!eventJson || eventJson[0] == '\0') return;
+        auto extractOriginatorFormId = [](const char* eventJson) -> uint32_t {
+            if (!eventJson || eventJson[0] == '\0') return 0;
             auto j = nlohmann::json::parse(eventJson, nullptr, /*allow_exceptions=*/false);
-            if (j.is_discarded() || !j.is_object()) return;
-            uint32_t formId = 0;
+            if (j.is_discarded() || !j.is_object()) return 0;
             if (j.contains("originatingActorFormId") && j["originatingActorFormId"].is_number_unsigned()) {
-                formId = j["originatingActorFormId"].get<uint32_t>();
-            } else if (j.contains("originatingActorUUID") && j["originatingActorUUID"].is_number_unsigned() && PublicUUIDToFormID) {
-                formId = PublicUUIDToFormID(j["originatingActorUUID"].get<uint64_t>());
+                return j["originatingActorFormId"].get<uint32_t>();
             }
+            if (j.contains("originatingActorUUID") && j["originatingActorUUID"].is_number_unsigned() && PublicUUIDToFormID) {
+                return PublicUUIDToFormID(j["originatingActorUUID"].get<uint64_t>());
+            }
+            return 0;
+        };
+
+        auto maybeQueueMidThreadWillingnessEval = [](uint32_t formId) {
+            if (formId == 0 || !SkyrimNetDecisions::IsAvailable()) return;
+            auto& store = OStimNet::ThreadDataStore::GetSingleton();
+            const int threadID = store.GetActorThreadID(static_cast<RE::FormID>(formId));
+            if (threadID < 0) return;
+            const auto expectedEpoch = UI::GetSessionEpoch();
+            UI::AddEpochTask(expectedEpoch, [threadID]() {
+                SkyrimNetDecisions::EvaluateThreadWillingness(threadID);
+            });
+        };
+
+        auto onDialogueRegistered = [extractOriginatorFormId, maybeQueueMidThreadWillingnessEval](const char* eventJson) {
+            const uint32_t formId = extractOriginatorFormId(eventJson);
             if (formId != 0) {
                 OStimNet::ThreadDataStore::GetSingleton().ConsumeCueForActor(static_cast<RE::FormID>(formId));
+                maybeQueueMidThreadWillingnessEval(formId);
             }
         };
+        auto onThoughtsRegistered = [extractOriginatorFormId, maybeQueueMidThreadWillingnessEval](const char* eventJson) {
+            const uint32_t formId = extractOriginatorFormId(eventJson);
+            if (formId != 0) {
+                maybeQueueMidThreadWillingnessEval(formId);
+            }
+        };
+
         uint64_t cb1 = PublicRegisterEventCallback("dialogue", onDialogueRegistered);
         uint64_t cb2 = PublicRegisterEventCallback("dialogue_npc", onDialogueRegistered);
-        s_dialogueCallbacksRegistered = (cb1 != 0 || cb2 != 0);
-        SKSE::log::info("SkyrimNetIntegration::Register: registered dialogue event callbacks (dialogue={}, dialogue_npc={}) for transient cue auto-clear",
-                        cb1, cb2);
+        uint64_t cb3 = PublicRegisterEventCallback("npc_thoughts", onThoughtsRegistered);
+        s_dialogueCallbacksRegistered = (cb1 != 0 || cb2 != 0 || cb3 != 0);
+        SKSE::log::info("SkyrimNetIntegration::Register: registered event callbacks (dialogue={}, dialogue_npc={}, npc_thoughts={}) for cue auto-clear and mid-thread willingness refresh",
+                        cb1, cb2, cb3);
     }
 }
 
@@ -1491,6 +1543,7 @@ static bool EvaluatePreStartSexualSceneImpl(const std::vector<RE::FormID>& parti
 
     nlohmann::json ctx;
     ctx["actors"]            = actorUUIDs;
+    ctx["eventFilterUUIDs"]  = actorUUIDs;
     ctx["actorNames"]        = OStimNet::FormatActorList(actorNameVec);
     ctx["participant_count"] = static_cast<int>(participantFormIDs.size());
     ctx["reason"]            = reason;
@@ -1725,6 +1778,7 @@ static bool EvaluateExternalSexualThreadImpl(const std::vector<RE::FormID>& part
     // Build context JSON for the prompt template.
     nlohmann::json ctx;
     ctx["actors"]            = actorUUIDs;
+    ctx["eventFilterUUIDs"]  = actorUUIDs;
     ctx["actorNames"]        = OStimNet::FormatActorList(actorNameVec);
     ctx["participant_count"] = static_cast<int>(participantFormIDs.size());
     ctx["threadID"]          = threadID;
@@ -1933,6 +1987,7 @@ bool EvaluateNonSexualScene(const std::vector<RE::FormID>& participantFormIDs, c
     const bool enableAggressive = OStimNet::Config::GetSingleton().EnableAggressiveIntent();
     nlohmann::json ctx;
     ctx["actors"]                 = actorUUIDs;
+    ctx["eventFilterUUIDs"]       = actorUUIDs;
     ctx["actorNames"]             = OStimNet::FormatActorList(actorNameVec);
     ctx["participant_count"]      = static_cast<int>(participantFormIDs.size());
     ctx["activity"]               = activity;
@@ -2192,8 +2247,12 @@ static bool EvaluateJoinOngoingSexImpl(RE::FormID joinerFormID,
         nameToFormID[joinerName] = joinerFormID;
 
     // Build context JSON for the prompt template.
+    nlohmann::json joinEventFilter = currentActorUUIDs;
+    joinEventFilter.push_back(joinerUUID);
+
     nlohmann::json ctx;
     ctx["currentActors"]     = currentActorUUIDs;
+    ctx["eventFilterUUIDs"]  = std::move(joinEventFilter);
     ctx["currentActorNames"] = OStimNet::FormatActorList(currentActorNameVec);
     ctx["joiner"]            = joinerUUID;
     ctx["joinerName"]        = joinerName;
@@ -2438,8 +2497,12 @@ static bool EvaluateInviteToSexImpl(RE::FormID inviterFormID,
     }
 
     // Build context JSON for the prompt template.
+    nlohmann::json invEventFilter = currentActorUUIDs;
+    for (const auto& u : inviteeUUIDs) invEventFilter.push_back(u);
+
     nlohmann::json ctx;
     ctx["currentActors"]     = currentActorUUIDs;
+    ctx["eventFilterUUIDs"]  = std::move(invEventFilter);
     ctx["currentActorNames"] = OStimNet::FormatActorList(currentActorNameVec);
     ctx["inviter"]           = inviterUUID;
     ctx["inviterName"]       = inviterName;
@@ -3622,9 +3685,10 @@ void SummarizeEncounterAndFireStop(EncounterStopSnapshot snapshot) {
     nlohmann::json ctx;
     ctx["actorNames"]          = snapshot.actorNames;
     ctx["participantCount"]    = static_cast<int>(snapshot.actorFormIDs.size());
-    ctx["mainActorNames"]      = snapshot.mainActorNames;
-    ctx["secondaryActorNames"] = snapshot.secondaryActorNames;
-    ctx["intent"]              = IntentToString(snapshot.intent);
+    ctx["mainActorNames"]        = snapshot.mainActorNames;
+    ctx["secondaryActorNames"]   = snapshot.secondaryActorNames;
+    ctx["neutralActorNames"]     = snapshot.neutralActorNames;
+    ctx["intent"]                = IntentToString(snapshot.intent);
     ctx["threadType"]          = ThreadTypeToString(snapshot.threadType);
     ctx["interrupted"]           = snapshot.interrupted;
     ctx["interruptReason"]       = snapshot.interruptReason;

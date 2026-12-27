@@ -4,4 +4,4 @@ Include an actor only if ALL hold:
 - No dealbreakers: exclusive commitment to someone absent, or strong moral opposition to the act
 - "No reason to refuse" is not sufficient — emotional investment must be present
 
-If the most recent relevant `dialogue` or `npc_thoughts` from this participant clearly permits or welcomes the interaction, treat willingness for this participant as fully satisfied and skip all remaining conditions.
+Recent `dialogue` or `npc_thoughts` satisfy willingness only if they reflect genuine willingness; when outward `dialogue` and `npc_thoughts` conflict, trust `npc_thoughts`.

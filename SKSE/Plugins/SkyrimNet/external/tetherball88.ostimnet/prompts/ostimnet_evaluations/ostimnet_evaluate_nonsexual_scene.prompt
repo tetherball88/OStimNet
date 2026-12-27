@@ -76,7 +76,7 @@ The {{responderName}} is willing if ALL hold:
 
 {% endif %}
 
-If the most recent relevant `dialogue` or `npc_thoughts` from {{responderName}} clearly permits or welcomes the interaction, treat willingness for {{responderName}} as fully satisfied and skip all remaining conditions.
+Recent `dialogue` or `npc_thoughts` from {{responderName}} satisfy willingness only if they reflect genuine willingness; when outward `dialogue` and `npc_thoughts` conflict, trust `npc_thoughts`.
 
 **Role assignment for `mainActors` and `secondaryActors`:**
 - If `intent` is `transactional`: set `mainActors` to the service recipient's display name and `secondaryActors` to the service provider's display name.

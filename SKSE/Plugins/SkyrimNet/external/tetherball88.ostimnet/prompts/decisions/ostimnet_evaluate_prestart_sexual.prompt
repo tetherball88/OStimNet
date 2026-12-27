@@ -74,12 +74,21 @@
     {% for p in participantsList %}
         {% if not p.isPlayer %}
             [ question willing_{{ p.key }} noul ]
-                Does {{ p.name }} participate in this `{{ intent }}` sexual scene involving {{ actorNames }}?
-                Evaluate using the `{{ intent }}` willingness rules in `scene_context`, `participant_profiles`, and `recent_events`. (For `aggressive` intent, the target/victim is forced into the scene and does not need to consent; answer `true` if {{ p.name }} is part of this encounter.)
+                {% if intent == "aggressive" %}
+                Is {{ p.name }} part of this `aggressive` sexual encounter involving {{ actorNames }}?
+                Evaluate using the `aggressive` rules in `scene_context`, `participant_profiles`, and `recent_events`. (For `aggressive` intent, the target/victim is forced into the scene and does not need to consent; answer `true` if {{ p.name }} is either a plausibly motivated aggressor or an overpowered target/victim.)
                 [ criteria ]
-                    true: {{ p.name }} participates in this `{{ intent }}` sexual encounter
-                    false: {{ p.name }} refuses, is unwilling, and is excluded from this sexual encounter
+                    true: {{ p.name }} is part of this `aggressive` sexual encounter (as aggressor or overpowered victim)
+                    false: {{ p.name }} is not part of this `aggressive` sexual encounter
                 [ end criteria ]
+                {% else %}
+                Does {{ p.name }} genuinely consent and willingly participate in this `{{ intent }}` sexual scene involving {{ actorNames }}?
+                Evaluate using the `{{ intent }}` willingness rules in `scene_context`, `participant_profiles`, and `recent_events`. When outward `dialogue` and `npc_thoughts` conflict, trust `npc_thoughts`.
+                [ criteria ]
+                    true: {{ p.name }} genuinely consents and is willing to participate in this `{{ intent }}` sexual encounter
+                    false: {{ p.name }} is unwilling or refuses, and is excluded from this sexual encounter
+                [ end criteria ]
+                {% endif %}
             [ end question ]
         {% endif %}
     {% endfor %}

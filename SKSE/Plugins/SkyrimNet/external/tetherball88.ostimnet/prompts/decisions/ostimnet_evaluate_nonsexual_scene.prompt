@@ -77,7 +77,7 @@
             - At least one reason to engage: {% if _isVampireBite %}trust, loyalty, survival necessity, or explicit offer in dialogue{% else %}friendliness, shared interest, social openness, boredom, politeness, or prior positive relationship{% endif %}
             - No dealbreakers: deep-seated hatred{% if _isVampireBite %}, anti-vampire fanaticism,{% endif %} or ongoing conflict that would make the interaction unthinkable
         {% endif %}
-        If a participant's most recent relevant `dialogue` or `npc_thoughts` clearly initiates, permits, or welcomes the interaction, treat willingness for that participant as fully satisfied.
+        Recent `dialogue` or `npc_thoughts` satisfy willingness only if they reflect genuine willingness; when outward `dialogue` and `npc_thoughts` conflict, trust `npc_thoughts`.
     {% endif %}
 [ end state ]
 
@@ -123,12 +123,21 @@
     {% for p in participantsList %}
         {% if not p.isPlayer %}
             [ question willing_{{ p.key }} noul ]
-                Does {{ p.name }} participate in this `{{ intent }}` {% if _isVampireBite %}vampire bite{% else %}interaction{% if activity != "" %} ({{ activity }}){% endif %}{% endif %} with {{ p.partnerName }} right now?
-                Evaluate using the `{{ intent }}` rules in `scene_context`, `participant_profiles`, and `recent_events`.{% if _isVampireBite and intent == "aggressive" %} (For `aggressive` intent, the target/victim is forced into the scene and does not need to consent; answer `true` if {{ p.name }} is part of this encounter.){% endif %}
+                {% if _isVampireBite and intent == "aggressive" %}
+                Is {{ p.name }} part of this `aggressive` vampire bite with {{ p.partnerName }} right now?
+                Evaluate using the `aggressive` rules in `scene_context`, `participant_profiles`, and `recent_events`. (For `aggressive` intent, the target/victim is forced into the scene and does not need to consent; answer `true` if {{ p.name }} is part of this encounter.)
                 [ criteria ]
-                    true: {{ p.name }} participates in the `{{ intent }}` {% if _isVampireBite %}vampire bite{% else %}interaction{% endif %} with {{ p.partnerName }}
-                    false: {{ p.name }} refuses, is unwilling, and prevents the `{{ intent }}` {% if _isVampireBite %}vampire bite{% else %}interaction{% endif %} with {{ p.partnerName }}
+                    true: {{ p.name }} is part of this `aggressive` vampire bite with {{ p.partnerName }}
+                    false: {{ p.name }} is not part of this `aggressive` vampire bite with {{ p.partnerName }}
                 [ end criteria ]
+                {% else %}
+                Does {{ p.name }} genuinely consent and willingly participate in this `{{ intent }}` {% if _isVampireBite %}vampire bite{% else %}interaction{% if activity != "" %} ({{ activity }}){% endif %}{% endif %} with {{ p.partnerName }} right now?
+                Evaluate using the `{{ intent }}` rules in `scene_context`, `participant_profiles`, and `recent_events`. When outward `dialogue` and `npc_thoughts` conflict, trust `npc_thoughts`.
+                [ criteria ]
+                    true: {{ p.name }} genuinely consents and is willing to participate in this `{{ intent }}` {% if _isVampireBite %}vampire bite{% else %}interaction{% endif %} with {{ p.partnerName }}
+                    false: {{ p.name }} is unwilling or refuses this `{{ intent }}` {% if _isVampireBite %}vampire bite{% else %}interaction{% endif %} with {{ p.partnerName }}
+                [ end criteria ]
+                {% endif %}
             [ end question ]
         {% endif %}
     {% endfor %}

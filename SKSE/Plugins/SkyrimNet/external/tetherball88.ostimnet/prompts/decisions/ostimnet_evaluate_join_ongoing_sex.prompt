@@ -66,10 +66,10 @@
 
 [ question accept noul ]
     {{ joinerName }} wants to join the ongoing `{{ currentIntent }}` sexual scene with {{ currentActorNames }}.
-    Evaluate whether the current participants ({{ currentActorNames }}) accept {{ joinerName }} joining based on the Acceptance Rules in `ongoing_scene`, `participants`, and `recent_events`.
+    Evaluate whether the current participants ({{ currentActorNames }}) genuinely accept {{ joinerName }} joining based on the Acceptance Rules in `ongoing_scene`, `participants`, and `recent_events`.{% if currentIntent != "aggressive" %} When outward `dialogue` and `npc_thoughts` conflict, trust `npc_thoughts`.{% endif %}
     [ criteria ]
-        true: The current participants ({{ currentActorNames }}) accept {{ joinerName }} joining the scene
-        false: The current participants ({{ currentActorNames }}) refuse and do not accept {{ joinerName }} joining the scene
+        true: The current participants ({{ currentActorNames }}) genuinely accept {{ joinerName }} joining the scene
+        false: The current participants ({{ currentActorNames }}) are unwilling or refuse {{ joinerName }} joining the scene
     [ end criteria ]
 [ end question ]
 

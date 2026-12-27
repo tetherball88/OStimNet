@@ -57,7 +57,7 @@ The scene intent is `{{ currentIntent }}`.
     - No dealbreakers: exclusive commitment to someone absent, or strong moral opposition to the act
     - "No reason to refuse" is not sufficient — positive emotional investment toward at least one participant must be present
 
-    If the most recent relevant `dialogue` or `npc_thoughts` from this participant clearly permits or welcomes the interaction, treat willingness for this participant as fully satisfied and skip all remaining conditions.
+    Recent `dialogue` or `npc_thoughts` satisfy willingness only if they reflect genuine willingness; when outward `dialogue` and `npc_thoughts` conflict, trust `npc_thoughts`.
 
 {% elif currentIntent == "lustful" %}
     **Non-inviter current participants** accept the invitee(s) only if ALL hold:
@@ -70,7 +70,7 @@ The scene intent is `{{ currentIntent }}`.
     - At least one positive motivation: physical attraction or desire toward at least one participant, adventurous or hedonistic personality, or explicit willingness in recent dialogue
     - No dealbreakers: exclusive emotional commitments that would be violated by casual sex
 
-    If the most recent relevant `dialogue` or `npc_thoughts` from this participant clearly permits or welcomes the interaction, treat willingness for this participant as fully satisfied and skip all remaining conditions.
+    Recent `dialogue` or `npc_thoughts` satisfy willingness only if they reflect genuine willingness; when outward `dialogue` and `npc_thoughts` conflict, trust `npc_thoughts`.
 
 {% elif currentIntent == "transactional" %}
     **Non-inviter current participants** accept the invitee(s) if:
@@ -82,7 +82,7 @@ The scene intent is `{{ currentIntent }}`.
     - **As service provider:** They have a material motivation (coin, favor, leverage, desperation), no strong moral opposition to the act, and no active hostility toward current participants that would override the material benefit
     - **As service recipient:** They have desire or demand for the service and the means or willingness to provide the agreed benefit
 
-    If the most recent relevant `dialogue` or `npc_thoughts` from participant clearly permits or welcomes their role in the interaction, treat willingness for this participant as fully satisfied and skip all remaining conditions.
+    Recent `dialogue` or `npc_thoughts` satisfy willingness when they reflect genuine agreement to the bargain; when outward `dialogue` and `npc_thoughts` conflict, trust `npc_thoughts`.
 
 {% elif currentIntent == "dom" %}
     **Non-inviter current participants** accept the invitee(s) only if:
@@ -95,7 +95,7 @@ The scene intent is `{{ currentIntent }}`.
     - No hard limits or prior trauma that makes this dynamic unsafe for them
     - No personality so incompatible with their assigned role that they would refuse even if asked
 
-    If the most recent relevant `dialogue` or `npc_thoughts` from this participant clearly accepts the required power dynamic, treat willingness for this participant as fully satisfied and skip all remaining conditions.
+    Recent `dialogue` or `npc_thoughts` satisfy willingness only if they reflect genuine acceptance of the required power dynamic; when outward `dialogue` and `npc_thoughts` conflict, trust `npc_thoughts`.
 
 {% elif currentIntent == "aggressive" %}
     {% if enableAggressiveIntent %}

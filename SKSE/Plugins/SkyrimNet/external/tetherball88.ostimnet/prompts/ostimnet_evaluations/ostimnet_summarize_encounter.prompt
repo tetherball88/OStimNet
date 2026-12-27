@@ -5,6 +5,9 @@ You summarize a completed {% if isDance %}dance{% else %}sexual encounter{% endi
 
 Participants: {{ actorNames }}
 Dynamic / Intent: `{{ intent }}` (primary/leading: {{ mainActorNames }}{% if secondaryActorNames != "" %}, secondary/receptive: {{ secondaryActorNames }}{% endif %})
+{% if exists("neutralActorNames") and neutralActorNames != "" -%}
+Note: {{ neutralActorNames }} did not have confirmed enthusiasm at start — describe their participation neutrally based strictly on what happened in the timeline.
+{% endif -%}
 {% if notablePhysicalTraits and notablePhysicalTraits != "" -%}
 Notable physical traits observed during the encounter: {{ notablePhysicalTraits }}
 {% endif -%}

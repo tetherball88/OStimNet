@@ -53,18 +53,46 @@ inline nlohmann::json BuildBaseEventJson(const std::string& type, const std::str
 // pass Config values themselves.
 namespace OStimNet::EventPayloadBuilder {
 
+// --- willingness payload helper ---------------------------------------------
+
+inline void AttachWillingnessFields(nlohmann::json& j, int threadID) {
+    auto summary = ThreadDataStore::GetSingleton().BuildWillingnessSummary(threadID);
+    j["hasNeutralParticipant"]      = summary.hasNeutralParticipant;
+    j["mainNeutral"]                = summary.mainNeutral;
+    j["secondaryNeutral"]           = summary.secondaryNeutral;
+    j["allSecondaryNeutral"]        = summary.allSecondaryNeutral;
+    j["neutralActorNames"]          = summary.neutralActorNames;
+    j["neutralMainActorNames"]      = summary.neutralMainActorNames;
+    j["neutralSecondaryActorNames"] = summary.neutralSecondaryActorNames;
+
+    auto arr = nlohmann::json::array();
+    for (const auto& e : summary.entries) {
+        nlohmann::json item;
+        item["name"]   = e.name;
+        item["role"]   = e.role;
+        item["stance"] = WillingnessStanceToString(e.stance);
+        item["score"]  = e.score;
+        arr.push_back(std::move(item));
+    }
+    j["actorWillingness"] = std::move(arr);
+}
+
 // --- ostimnet_start ---------------------------------------------------------
 
 inline std::string BuildStart(int threadID, RE::Actor* speaker = nullptr) {
     std::string msg = GetSceneDescription(static_cast<uint32_t>(threadID));
     std::string speakerName = ThreadDataStore::GetActorDisplayName(speaker, "");
-    return BuildBaseEventJson("sex_start", msg, threadID, Config::GetSingleton().IsMuted(), speakerName).dump();
+    nlohmann::json j = BuildBaseEventJson("sex_start", msg, threadID, Config::GetSingleton().IsMuted(), speakerName);
+    AttachWillingnessFields(j, threadID);
+    return j.dump();
 }
 
 // Overload used when the caller supplies an explicit description (e.g. undressing phase).
 inline std::string BuildStart(int threadID, const std::string& overrideMsg, RE::Actor* speaker = nullptr) {
     std::string speakerName = ThreadDataStore::GetActorDisplayName(speaker, "");
-    return BuildBaseEventJson("sex_start", overrideMsg, threadID, Config::GetSingleton().IsMuted(), speakerName).dump();
+    nlohmann::json j = BuildBaseEventJson("sex_start", overrideMsg, threadID, Config::GetSingleton().IsMuted(), speakerName);
+    AttachWillingnessFields(j, threadID);
+    return j.dump();
 }
 
 // --- ostimnet_continue_thread -----------------------------------------------
@@ -143,12 +171,14 @@ inline std::string BuildContinueThread(int oldThreadID,
 
     std::string speakerName = ThreadDataStore::GetActorDisplayName(speaker, "");
     // skipTrigger = true because spoken continuation reactions go through TriggerSceneTransitionReaction.
-    return BuildBaseEventJson("sex_continue_thread", msg, newThreadID,
+    nlohmann::json j = BuildBaseEventJson("sex_continue_thread", msg, newThreadID,
                               /*skipTrigger=*/true, "",
                               store.GetIntent(newThreadID), store.GetSexual(newThreadID),
                               oldNames.empty() ? store.GetFormattedMainActorNames(newThreadID) : oldNames,
                               joinedNames.empty() ? store.GetFormattedSecondaryActorNames(newThreadID) : joinedNames,
-                              speakerName, newType).dump();
+                              speakerName, newType);
+    AttachWillingnessFields(j, newThreadID);
+    return j.dump();
 }
 
 // --- ostimnet_scene_change --------------------------------------------------
@@ -308,6 +338,7 @@ inline std::string BuildThreadEscalated(int threadID,
     const std::string speakerName = ThreadDataStore::GetActorDisplayName(speaker, "");
     nlohmann::json j = BuildBaseEventJson("thread_escalated", msg, threadID, /*skipTrigger=*/true, speakerName);
     j["escalatedFrom"] = ThreadTypeToString(fromType);
+    AttachWillingnessFields(j, threadID);
     return j.dump();
 }
 

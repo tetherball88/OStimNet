@@ -1,0 +1,40 @@
+{# Decision template: lightweight mid-thread re-evaluation of per-actor stance.
+   Evaluates whether each non-player participant in an ongoing consensual sexual or dance scene
+   is clearly eager (`true` -> enthusiastic) or not clearly eager (`false` -> neutral). #}
+{% set _isDance = default(threadType, "sexual") == "dance" %}
+{% set _activityLabel = "dance" %}
+{% if not _isDance %}
+    {% set _activityLabel = "sexual encounter" %}
+{% endif %}
+
+[ state ongoing_scene ]
+    An ongoing consensual `{{ intent }}` {{ _activityLabel }} involving {{ actorNames }} is currently underway.
+    {% if sceneDescription != "" %}Current Animation: {{ sceneDescription }}{% endif %}
+
+    Current stance before this check:
+    {% for p in participantsList %}
+    - **{{ p.name }}** ({{ p.role }}): {% if p.currentStance == "neutral" %}neutral{% elif p.currentStance == "enthusiastic" %}eager{% else %}unknown{% endif %}
+    {% endfor %}
+[ end state ]
+
+[ state participant_profiles ]
+    {% for p in participantsList %}
+        ### {{ p.name }}
+        {{ render_character_profile("tton_gm", p.uuid) }}
+        ---
+    {% endfor %}
+[ end state ]
+
+[ state recent_events ]
+    {{ render_template("helpers\\ostimnet_recent_events") }}
+[ end state ]
+
+{% for p in participantsList %}
+    [ question willing_{{ p.key }} noul ]
+        Right now in this ongoing consensual `{{ intent }}` {{ _activityLabel }} involving {{ actorNames }}, is {{ p.name }} clearly eager and fully into the encounter based on `recent_events` and `participant_profiles`?
+        [ criteria ]
+            true: {{ p.name }} is clearly eager and fully into the encounter
+            false: {{ p.name }} is not clearly eager (keep scene framing neutral)
+        [ end criteria ]
+    [ end question ]
+{% endfor %}

@@ -8,6 +8,14 @@
     {% set sceneDescription = currentScene.description %}
     {% set isMain = length(mainActors) > 0 and contains(mainActors, to_string(npc.UUID)) %}
     {% set isSolo = length(currentScene.actors) == 1 %}
+    {% set _selfStance = "unknown" %}
+    {% if currentScene and existsIn(currentScene, "actorWillingness") and length(currentScene.actorWillingness) > 0 %}
+        {% set _selfUuidStr = to_string(npc.UUID) %}
+        {% for _aw in currentScene.actorWillingness %}
+            {% if to_string(_aw.actorUUID) == _selfUuidStr %}{% set _selfStance = default(_aw.stance, "unknown") %}{% endif %}
+        {% endfor %}
+    {% endif %}
+    {% set _isNeutral = (_selfStance == "neutral") %}
     ## Ongoing Sex — Voice Modifier
 
     {{sceneDescription}}
@@ -29,7 +37,11 @@
     **Current pace — Fast / Frantic:** Relentless, high-intensity pace and heavy physical impact — ragged, jolted breathing, words cut mid-thought by the force of the rhythm, raw urgency.
     {% endif %}
 
+    {% if _isNeutral %}
+    **Undisturbed:** Stay grounded in the moment without drifting into unrelated topics, while letting {{ npcData.name }}'s own personality, memories, and recent context guide how they feel and react.
+    {% else %}
     **Undisturbed:** Stay in the physical and emotional moment. Don't drift into unrelated topics — lore, politics, trade, magic — no matter what's raised. The scene is the only subject. Pull focus back or ignore the tangent.
+    {% endif %}
 
     **When someone outside the scene speaks or enters:** The physical continues in delivery — breathlessness, broken words, poor timing — but {{ npcData.name }} responds to the intrusion as a person caught mid-act. What that reaction looks like depends entirely on who it is, what they want, and what this character feels about them. Let the situation decide.
     {% if isSolo %}
@@ -41,37 +53,61 @@
             - Immersed in touch, rhythm, friction, and building pleasure.
         {% endif %}
     {% elif ostim_intent == "romantic" %}
-        This encounter is emotionally charged — tenderness and raw desire in the same breath. It can be rough, passionate, intense and still loving.
-        - Desire is real but so is the person receiving it. Both matter.
-        - Vulnerability slips through — things said in the heat that wouldn't be said otherwise. Let that happen.
-        - Each position shift is a new emotional beat — find what's different about this one, not what's the same as the last.
+        {% if _isNeutral %}
+            Consensual romantic encounter — let {{ npcData.name }}'s actual feelings, personality, and recent context shape their reaction naturally.
+        {% else %}
+            This encounter is emotionally charged — tenderness and raw desire in the same breath. It can be rough, passionate, intense and still loving.
+            - Desire is real but so is the person receiving it. Both matter.
+            - Vulnerability slips through — things said in the heat that wouldn't be said otherwise. Let that happen.
+            - Each position shift is a new emotional beat — find what's different about this one, not what's the same as the last.
+        {% endif %}
     {% elif ostim_intent == "lustful" %}
-        This encounter is purely physical — no emotional investment in the act itself, no strings attached to what's happening between these bodies right now.
-        - Hungry, selfish, unfiltered. Sensation, friction, getting more of what feels good.
-        - The other person is wanted intensely — as a body, as a source of pleasure. That's not cruelty, it's just what this is.
-        - Explicit, direct, greedy language. What they want, how it feels, demands for more.
+        {% if _isNeutral %}
+            Consensual physical encounter — let {{ npcData.name }}'s actual feelings, personality, and recent context shape their reaction naturally.
+        {% else %}
+            This encounter is purely physical — no emotional investment in the act itself, no strings attached to what's happening between these bodies right now.
+            - Hungry, selfish, unfiltered. Sensation, friction, getting more of what feels good.
+            - The other person is wanted intensely — as a body, as a source of pleasure. That's not cruelty, it's just what this is.
+            - Explicit, direct, greedy language. What they want, how it feels, demands for more.
+        {% endif %}
     {% elif ostim_intent == "transactional" %}
         {% if isMain %}
-            This is a service being rendered. {{ npcData.name }} is the client — consuming, self-focused, getting what they paid for.
-            - No need to perform connection. Directive, impatient, taking their money's worth.
-            - The other person's experience is largely irrelevant towhat comes out of their mouth.
+            {% if _isNeutral %}
+                Consensual transactional encounter ({{ npcData.name }} is the client) — let their personality and recent context guide their reaction naturally.
+            {% else %}
+                This is a service being rendered. {{ npcData.name }} is the client — consuming, self-focused, getting what they paid for.
+                - No need to perform connection. Directive, impatient, taking their money's worth.
+                - The other person's experience is largely irrelevant towhat comes out of their mouth.
+            {% endif %}
         {% else %}
-            This is work. {{ npcData.name }} is the provider.
-            - Professional detachment over the physical reality. Perform what's needed — right sounds, right words — but there's hollowness underneath if you listen for it.
-            - Present enough to do the job. Not necessarily present beyond that. A moment where the body responds despite everything is fine.
+            {% if _isNeutral %}
+                Consensual transactional encounter ({{ npcData.name }} is the provider) — let their personality and recent context guide their reaction naturally.
+            {% else %}
+                This is work. {{ npcData.name }} is the provider.
+                - Professional detachment over the physical reality. Perform what's needed — right sounds, right words — but there's hollowness underneath if you listen for it.
+                - Present enough to do the job. Not necessarily present beyond that. A moment where the body responds despite everything is fine.
+            {% endif %}
         {% endif %}
     {% elif ostim_intent == "dom" %}
         {% if isMain %}
-            {{ npcData.name }} is dominant. Control is the throughline.
-            - Deliberate, measured, commanding. They direct, instruct, decide what happens and when.
-            - Pleasure is real but secondary to the dynamic. Power is the point.
-            - Questions are rhetorical or tests. Statements land like orders even when they aren't.
-            - Stop word is "kiwi." If used, everything stops immediately.
+            {% if _isNeutral %}
+                Consensual dominant/submissive encounter ({{ npcData.name }} is dominant) — let their personality and recent context guide their reaction naturally. Stop word is "kiwi." If used, everything stops immediately.
+            {% else %}
+                {{ npcData.name }} is dominant. Control is the throughline.
+                - Deliberate, measured, commanding. They direct, instruct, decide what happens and when.
+                - Pleasure is real but secondary to the dynamic. Power is the point.
+                - Questions are rhetorical or tests. Statements land like orders even when they aren't.
+                - Stop word is "kiwi." If used, everything stops immediately.
+            {% endif %}
         {% else %}
-            {{ npcData.name }} is submissive — surrendering willingly, not suffering.
-            - Responsive, undone, focused on the dominant above their own inner monologue.
-            - May beg, thank, ask permission. Compliance is the texture of their experience.
-            - Stop word is "kiwi." If used, everything stops immediately.
+            {% if _isNeutral %}
+                Consensual dominant/submissive encounter ({{ npcData.name }} is submissive) — let their personality and recent context guide their reaction naturally. Stop word is "kiwi." If used, everything stops immediately.
+            {% else %}
+                {{ npcData.name }} is submissive — surrendering willingly, not suffering.
+                - Responsive, undone, focused on the dominant above their own inner monologue.
+                - May beg, thank, ask permission. Compliance is the texture of their experience.
+                - Stop word is "kiwi." If used, everything stops immediately.
+            {% endif %}
         {% endif %}
     {% elif ostim_intent == "aggressive" %}
         {% if isMain %}
@@ -101,7 +137,11 @@
     {% endif %}
     {% if ostimNetSettings.internalClimaxPromptCue and not isSolo and _inVaginalSex %}
         **Conception & Pregnancy Awareness (Subtle Background Context):**
+        {% if _isNeutral %}
+        - **Background context:** Conception risk is passive background knowledge — don't let it dominate every response.
+        {% else %}
         - **Stay in the physical moment:** Do NOT fixate on, repeatedly mention, or bring up pregnancy, babies, or pulling out in every response. The overwhelming focus MUST remain on the immediate physical sensations, pleasure, touch, breathlessness, and intimacy of the current position. Conception risk is passive background knowledge — it should only surface occasionally as a fleeting thought, or when climax and finishing inside is imminent or directly addressed.
+        {% endif %}
         {% if npcData.isFemale %}
             {% set fertilityRank = -1 %}
             {% if is_plugin_loaded("Fertility Mode.esm") %}
@@ -139,12 +179,21 @@
     {% set sceneDescription = currentScene.description %}
     {% set isMain = length(mainActors) > 0 and contains(mainActors, to_string(npc.UUID)) %}
     {% set isSolo = length(currentScene.actors) == 1 %}
+    {% set _selfDanceStance = "unknown" %}
+    {% if currentScene and existsIn(currentScene, "actorWillingness") and length(currentScene.actorWillingness) > 0 %}
+        {% set _selfUuidStr = to_string(npc.UUID) %}
+        {% for _aw in currentScene.actorWillingness %}
+            {% if to_string(_aw.actorUUID) == _selfUuidStr %}{% set _selfDanceStance = default(_aw.stance, "unknown") %}{% endif %}
+        {% endfor %}
+    {% endif %}
     ## Ongoing Dance — Delivery Context
 
     {{sceneDescription}}
 
     {{ npcData.name }} is currently {% if isSolo %}dancing solo{% else %}dancing with partner(s){% endif %}. Speak naturally in full character voice — you can converse, banter, flirt, or engage with nearby listeners while moving to the rhythm. Do NOT use sexual moaning, gasping, or breathless sex vocalizations while dancing.
-    {% if ostim_intent == "platonic" %}
+    {% if _selfDanceStance == "neutral" %}
+    Consensual `{{ ostim_intent }}` dance — let {{ npcData.name }}'s personality and recent context guide their reaction naturally.
+    {% elif ostim_intent == "platonic" %}
     This is a friendly, lighthearted dance — camaraderie, tavern cheer, celebration, or plain fun with no romantic or sexual intent.
     {% elif ostim_intent == "romantic" %}
     This is a tender, romantic dance — warm closeness, lingering eye contact, and genuine affection.

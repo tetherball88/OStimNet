@@ -1,12 +1,21 @@
 {# Use events context variable if set by C++, otherwise fetch via decorator #}
 {% set _event_filter = [] %}
-{% if exists("npc") and existsIn(npc, "UUID") %}
-  {% set _event_filter = append(_event_filter, npc.UUID) %}
+{% if exists("eventFilterUUIDs") and length(eventFilterUUIDs) > 0 %}
+  {% for _uid in eventFilterUUIDs %}
+    {% set _event_filter = append(_event_filter, _uid) %}
+  {% endfor %}
+{% else %}
+  {% if exists("npc") and existsIn(npc, "UUID") %}
+    {% set _event_filter = append(_event_filter, npc.UUID) %}
+  {% endif %}
+  {% if exists("responseTarget") and existsIn(responseTarget,"UUID") %}
+    {% set _event_filter = append(_event_filter, responseTarget.UUID) %}
+  {% endif %}
 {% endif %}
-{% if exists("responseTarget") and existsIn(responseTarget,"UUID") %}
-  {% set _event_filter = append(_event_filter, responseTarget.UUID) %}
+{% set _event_count = 50 %}
+{% if exists("maxRecentEvents") and maxRecentEvents > _event_count %}
+  {% set _event_count = maxRecentEvents %}
 {% endif %}
-{% set _event_count = 30 %}
 {% set events = get_recent_events(_event_count, _event_filter) %}
 {% set _npc_is_private_virtual = false %}
 {% if exists("npc") and existsIn(npc, "UUID") %}

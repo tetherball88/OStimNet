@@ -9,6 +9,7 @@
             {% set actors = scene.actors %}
             {% set spectators = scene.spectators %}
             {% set isDance = default(scene.threadType, "") == "dance" %}
+            {% set _hasNeutral = default(scene.hasNeutralParticipant, false) %}
             {% if length(scenes) > 1 %}
                 #### Scene {{ loop.index }}:
             {% endif %}
@@ -195,6 +196,12 @@
                     {% else %}
                         {{scene.mainActorNames}} is dancing solo.
                     {% endif %}
+                {% else if _hasNeutral %}
+                    {% if scene.intent == "transactional" %}
+                        It is a hired dance performance where {{scene.secondaryActorNames}} agreed to dance for {{scene.mainActorNames}} in exchange for coin, tips, or favors.
+                    {% else %}
+                        {{scene.mainActorNames}} started a {{scene.intent}} dance and {{scene.secondaryActorNames}} agreed.
+                    {% endif %}
                 {% else if scene.intent == "platonic" %}
                     It is a friendly, lively dance driven by camaraderie or celebration with no romantic undertones.
                     {{scene.mainActorNames}} started the dance and {{scene.secondaryActorNames}} joined in.
@@ -217,10 +224,20 @@
                     It is a quiet solo moment for {{scene.mainActorNames}}.
                 {% endif %}
             {% else if scene.intent == "platonic" or intent == "platonic" %}
-                It is a friendly non-sexual encounter driven by companionship, kinship, or mutual trust between the participants.
-                {{scene.mainActorNames}} initiated this encounter and {{scene.secondaryActorNames}} joined in, with no romantic undertones present.
+                {% if _hasNeutral %}
+                    {{scene.mainActorNames}} initiated a friendly non-sexual encounter and {{scene.secondaryActorNames}} agreed.
+                {% else %}
+                    It is a friendly non-sexual encounter driven by companionship, kinship, or mutual trust between the participants.
+                    {{scene.mainActorNames}} initiated this encounter and {{scene.secondaryActorNames}} joined in, with no romantic undertones present.
+                {% endif %}
             {% else if scene.intent == "romantic" or intent == "romantic" %}
-                {% if scene.isSexual %}
+                {% if _hasNeutral %}
+                    {% if scene.isSexual %}
+                        {{scene.mainActorNames}} initiated a romantic sexual encounter and {{scene.secondaryActorNames}} consented.
+                    {% else %}
+                        {{scene.mainActorNames}} initiated a romantic non-sexual encounter and {{scene.secondaryActorNames}} agreed.
+                    {% endif %}
+                {% else if scene.isSexual %}
                     It is a sexual encounter rooted in genuine romantic feelings and emotional connection.
                     {{scene.mainActorNames}} initiated this encounter and {{scene.secondaryActorNames}} welcomed it, with emotional intimacy present throughout.
                 {% else %}
@@ -228,7 +245,13 @@
                     {{scene.mainActorNames}} initiated this encounter and {{scene.secondaryActorNames}} welcomed it, with tender feelings and mutual interest present throughout.
                 {% endif %}
             {% else if scene.intent == "lustful" or intent == "lustful" %}
-                {% if scene.isSexual %}
+                {% if _hasNeutral %}
+                    {% if scene.isSexual %}
+                        {{scene.mainActorNames}} initiated a lustful sexual encounter and {{scene.secondaryActorNames}} consented.
+                    {% else %}
+                        {{scene.mainActorNames}} initiated a sensual non-sexual encounter and {{scene.secondaryActorNames}} agreed.
+                    {% endif %}
+                {% else if scene.isSexual %}
                     It is a sexual encounter driven purely by raw physical desire with no emotional undertones.
                     {{scene.mainActorNames}} initiated this encounter and {{scene.secondaryActorNames}} joined in, both consumed by urgent mutual need.
                 {% else %}
@@ -236,15 +259,25 @@
                     {{scene.mainActorNames}} initiated this encounter and {{scene.secondaryActorNames}} welcomed the heated closeness.
                 {% endif %}
             {% else if scene.intent == "transactional" or intent == "transactional" %}
-                {% if scene.isSexual %}
+                {% if _hasNeutral %}
+                    {% if scene.isSexual %}
+                        {{scene.secondaryActorNames}} agreed to provide sexual services to {{scene.mainActorNames}} in exchange for coin, goods, or favors.
+                    {% else %}
+                        {{scene.secondaryActorNames}} agreed to provide non-sexual physical affection to {{scene.mainActorNames}} in exchange for coin, goods, or favors.
+                    {% endif %}
+                {% else if scene.isSexual %}
                     It is a sexual encounter in exchange for goods, coin, or favors — detached and business-like with no expectation of emotional connection.
-                    {{scene.mainActorNames}} provide sexual services in exchange for benefits from {{scene.secondaryActorNames}}.
+                    {{scene.secondaryActorNames}} provide sexual services in exchange for benefits from {{scene.mainActorNames}}.
                 {% else %}
                     It is a non-sexual encounter where physical affection such as a kiss or embrace is provided by {{scene.secondaryActorNames}} to {{scene.mainActorNames}} in exchange for coin, goods, or favors — purposeful, with no expectation of emotional connection.
                 {% endif %}
             {% else if scene.intent == "dom" or intent == "dom" %}
-                It is a consensual sexual encounter defined by a clear dominant/submissive power dynamic throughout.
-                {{scene.mainActorNames}} are controlling, commanding, and set the pace, while {{scene.secondaryActorNames}} are obedient, yielding, and responsive to their dominant's lead.
+                {% if _hasNeutral %}
+                    {{scene.mainActorNames}} started a consensual dominant/submissive sexual encounter with {{scene.secondaryActorNames}}.
+                {% else %}
+                    It is a consensual sexual encounter defined by a clear dominant/submissive power dynamic throughout.
+                    {{scene.mainActorNames}} are controlling, commanding, and set the pace, while {{scene.secondaryActorNames}} are obedient, yielding, and responsive to their dominant's lead.
+                {% endif %}
             {% else if scene.intent == "aggressive" or intent == "aggressive" %}
                 It is a non-consensual sexual act where aggressors overpower and assault their victims.
                 {{scene.mainActorNames}} are the aggressors acting with force and dominance, {{scene.secondaryActorNames}} are the unwilling victims.

@@ -4,4 +4,4 @@ Include an actor only if they are willing to engage in the power dynamic specifi
 - A dom dynamic requires sufficient trust or an established dynamic; with strangers or minimal intimacy, absence of objection is not enough
 - Disgust toward any participant, or strong incompatibility with the required role, excludes the actor
 
-If the most recent relevant `dialogue` or `npc_thoughts` from this participant clearly accepts the required power dynamic, treat willingness for this participant as fully satisfied and skip all remaining conditions.
+Recent `dialogue` or `npc_thoughts` satisfy willingness only if they reflect genuine acceptance of the required power dynamic; when outward `dialogue` and `npc_thoughts` conflict, trust `npc_thoughts`.

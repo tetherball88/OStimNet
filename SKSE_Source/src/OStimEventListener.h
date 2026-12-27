@@ -230,6 +230,7 @@ public:
             store.SetMainActors(threadID, std::move(mainActors));
             store.SetSecondaryActors(threadID, std::move(secondaryActors));
         }
+        store.ApplyPendingWillingnessToThread(threadID);
 
         RE::Actor* speaker = SelectSpeakerActor(threadID, Config::GetSingleton().CommentGenderPriority());
         std::string json = EventPayloadBuilder::BuildThreadEscalated(threadID, fromType, speaker);

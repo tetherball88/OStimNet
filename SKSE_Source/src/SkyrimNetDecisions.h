@@ -83,5 +83,12 @@ void SelectTransitionSpeaker(
     const std::string& contextNote,
     std::function<void(RE::FormID)> onDone);
 
+// 9. Mid-thread willingness re-evaluation (consensual Sexual/Dance threads)
+//    Template: prompts/decisions/ostimnet_evaluate_thread_willingness.prompt
+//    Lightweight throttled Jev check triggered after dialogue/thought activity;
+//    updates per-actor stance (neutral <-> enthusiastic) with hysteresis and
+//    silently no-ops on error without ever showing a blocking modal.
+bool EvaluateThreadWillingness(int threadID);
+
 }  // namespace OStimNet::SkyrimNetDecisions
 

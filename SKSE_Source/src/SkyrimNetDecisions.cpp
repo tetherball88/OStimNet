@@ -467,6 +467,17 @@ std::string ResolvePreStartFurniture(
     return requestedFurniture;
 }
 
+nlohmann::json SerializeWillingnessMap(const std::unordered_map<uint32_t, ActorWillingness>& map) {
+    nlohmann::json out = nlohmann::json::object();
+    for (const auto& [fid, w] : map) {
+        nlohmann::json entry;
+        entry["score"]  = w.score;
+        entry["stance"] = WillingnessStanceToString(w.stance);
+        out[std::to_string(fid)] = std::move(entry);
+    }
+    return out;
+}
+
 }  // namespace
 
 // =============================================================================
@@ -756,11 +767,19 @@ bool EvaluatePreStartSexualScene(
                     uint32_t willingMask = 0;
                     size_t   willingCount = 0;
                     nlohmann::json excluded = nlohmann::json::array();
+                    std::unordered_map<uint32_t, double> noulScores;
 
                     for (size_t i = 0; i < snaps.size(); ++i) {
+                        double noulProb = -1.0;
                         bool willing = snaps[i].isPlayer
                             ? true
-                            : GetNoulAnswer(answers2, "willing_" + snaps[i].key, true);
+                            : GetNoulAnswer(answers2, "willing_" + snaps[i].key, true, &noulProb);
+                        if (!snaps[i].isPlayer) {
+                            noulScores[static_cast<uint32_t>(snaps[i].formID)] = noulProb;
+                            SKSE::log::info("SkyrimNetDecisions::EvaluatePreStartSexualScene Step 2: {} (willing_{}) -> willing={} (noul={:.3f}, stance={})",
+                                            snaps[i].name, snaps[i].key, willing, noulProb,
+                                            willing ? WillingnessStanceToString(DeriveWillingnessStance(noulProb, false, false)) : "refused");
+                        }
                         if (willing) {
                             willingMask |= (1u << i);
                             ++willingCount;
@@ -823,6 +842,20 @@ bool EvaluatePreStartSexualScene(
                                            IsMaleFemalePair(willingFIDs) &&
                                            GetNoulAnswer(answers2, "undress", false);
 
+                    const bool isAggIntent = (resolvedIntent == "aggressive");
+                    std::unordered_map<uint32_t, ActorWillingness> willingnessMap;
+                    for (uint32_t fid : selectedCombo->mainFormIDs) {
+                        const bool isPl = IsPlayerFormID(static_cast<RE::FormID>(fid));
+                        double sc = noulScores.contains(fid) ? noulScores[fid] : -1.0;
+                        willingnessMap[fid] = ActorWillingness{sc, DeriveWillingnessStance(sc, isPl, false)};
+                    }
+                    for (uint32_t fid : selectedCombo->secondaryFormIDs) {
+                        const bool isPl = IsPlayerFormID(static_cast<RE::FormID>(fid));
+                        double sc = noulScores.contains(fid) ? noulScores[fid] : -1.0;
+                        willingnessMap[fid] = ActorWillingness{sc, DeriveWillingnessStance(sc, isPl, isAggIntent)};
+                    }
+                    ThreadDataStore::GetSingleton().RecordPendingWillingness(willingnessMap);
+
                     nlohmann::json result;
                     result["originalParticipants"] = originalParticipants;
                     result["intent"]               = resolvedIntent;
@@ -832,6 +865,7 @@ bool EvaluatePreStartSexualScene(
                     result["main"]                 = std::move(mainArr);
                     result["secondary"]            = std::move(secondaryArr);
                     result["excluded"]             = excluded;
+                    result["willingness"]          = SerializeWillingnessMap(willingnessMap);
                     result["reason"]               = step2Ctx.value("reason", "");
 
                     bool actorsExcluded = (willingCount < snaps.size());
@@ -912,6 +946,7 @@ bool EvaluateExternalSexualThread(
     nlohmann::json step1Ctx;
     step1Ctx["step"]             = 1;
     step1Ctx["actors"]           = actorsJsonArray;
+    step1Ctx["eventFilterUUIDs"] = actorsJsonArray;
     step1Ctx["actorNames"]       = actorNames;
     step1Ctx["sceneDescription"] = sceneDescription;
     step1Ctx["threadID"]         = threadID;
@@ -1018,6 +1053,7 @@ bool EvaluateExternalSexualThread(
         nlohmann::json step2Ctx;
         step2Ctx["step"]             = 2;
         step2Ctx["actors"]           = actorsJsonArray;
+        step2Ctx["eventFilterUUIDs"] = actorsJsonArray;
         step2Ctx["actorNames"]       = actorNames;
         step2Ctx["sceneDescription"] = sceneDescription;
         step2Ctx["intent"]           = effectiveIntent;
@@ -1320,13 +1356,16 @@ bool EvaluateNonSexualScene(
 
             const auto& answers2 = parsed2["answers"];
             bool allWilling = true;
+            std::unordered_map<uint32_t, double> noulScores;
             for (const auto& p : parties) {
                 if (p.isPlayer) continue;
                 std::string qId = "willing_" + p.key;
                 double noulProb = 0.0;
                 bool w = GetNoulAnswer(answers2, qId, false, &noulProb);
-                SKSE::log::info("SkyrimNetDecisions::EvaluateNonSexualScene Step 2: {} ({}) willing={} (noul={:.3f})",
-                                p.name, qId, w, noulProb);
+                noulScores[static_cast<uint32_t>(p.formID)] = noulProb;
+                SKSE::log::info("SkyrimNetDecisions::EvaluateNonSexualScene Step 2: {} ({}) willing={} (noul={:.3f}, stance={})",
+                                p.name, qId, w, noulProb,
+                                w ? WillingnessStanceToString(DeriveWillingnessStance(noulProb, false, false)) : "refused");
                 if (!w) {
                     allWilling = false;
                 }
@@ -1386,6 +1425,22 @@ bool EvaluateNonSexualScene(
                 }
             }
 
+            const bool isAggIntent = (resolvedIntent == "aggressive");
+            std::unordered_map<uint32_t, ActorWillingness> willingnessMap;
+            for (const auto& item : mainArr) {
+                uint32_t fid = item.get<uint32_t>();
+                const bool isPl = IsPlayerFormID(static_cast<RE::FormID>(fid));
+                double sc = noulScores.contains(fid) ? noulScores[fid] : -1.0;
+                willingnessMap[fid] = ActorWillingness{sc, DeriveWillingnessStance(sc, isPl, false)};
+            }
+            for (const auto& item : secondaryArr) {
+                uint32_t fid = item.get<uint32_t>();
+                const bool isPl = IsPlayerFormID(static_cast<RE::FormID>(fid));
+                double sc = noulScores.contains(fid) ? noulScores[fid] : -1.0;
+                willingnessMap[fid] = ActorWillingness{sc, DeriveWillingnessStance(sc, isPl, isAggIntent)};
+            }
+            ThreadDataStore::GetSingleton().RecordPendingWillingness(willingnessMap);
+
             nlohmann::json result;
             result["start"]                = true;
             result["intent"]               = resolvedIntent;
@@ -1393,6 +1448,7 @@ bool EvaluateNonSexualScene(
             result["activity"]             = activity;
             result["main"]                 = std::move(mainArr);
             result["secondary"]            = std::move(secondaryArr);
+            result["willingness"]          = SerializeWillingnessMap(willingnessMap);
             result["originalParticipants"] = origParticipants;
             result["initiator"]            = static_cast<uint32_t>(initiatorFormID);
             result["reason"]               = nonSexReason;
@@ -1470,8 +1526,12 @@ bool EvaluateJoinOngoingSex(
     auto combos = BuildRoleCombinations(allRoleActors, roleCombinationsJson);
     if (combos.empty()) return false;
 
+    nlohmann::json eventFilterUUIDs = currentActorUUIDs;
+    eventFilterUUIDs.push_back(joinerUUID);
+
     nlohmann::json ctx;
     ctx["currentActors"]     = std::move(currentActorUUIDs);
+    ctx["eventFilterUUIDs"]  = std::move(eventFilterUUIDs);
     ctx["currentActorNames"] = OStimNet::FormatActorList(currentActorNameVec);
     ctx["joiner"]            = joinerUUID;
     ctx["joinerName"]        = joinerName;
@@ -1564,8 +1624,35 @@ bool EvaluateJoinOngoingSex(
 
         nlohmann::json mainArr      = nlohmann::json::array();
         nlohmann::json secondaryArr = nlohmann::json::array();
+        std::unordered_set<uint32_t> secSet;
         for (uint32_t fid : selectedCombo->mainFormIDs)      mainArr.push_back(fid);
-        for (uint32_t fid : selectedCombo->secondaryFormIDs) secondaryArr.push_back(fid);
+        for (uint32_t fid : selectedCombo->secondaryFormIDs) {
+            secondaryArr.push_back(fid);
+            secSet.insert(fid);
+        }
+
+        const bool isAggIntent = (resolvedIntent == "aggressive");
+        std::unordered_map<uint32_t, ActorWillingness> willingnessMap;
+        {
+            const uint32_t jFid = static_cast<uint32_t>(joinerFormID);
+            const bool isPl = IsPlayerFormID(joinerFormID);
+            const bool isAggVic = isAggIntent && secSet.count(jFid) > 0;
+            willingnessMap[jFid] = ActorWillingness{
+                -1.0,
+                isAggVic ? WillingnessStance::Forced
+                         : (isPl ? WillingnessStance::Player : WillingnessStance::Enthusiastic)};
+        }
+        for (RE::FormID fid : currentParticipantFormIDs) {
+            const uint32_t ufid = static_cast<uint32_t>(fid);
+            const bool isPl = IsPlayerFormID(fid);
+            const bool isAggVic = isAggIntent && secSet.count(ufid) > 0;
+            if (isAggVic) {
+                willingnessMap[ufid] = ActorWillingness{-1.0, WillingnessStance::Forced};
+            } else if (!isPl && acceptProb < kWillingnessEnthusiasticThreshold) {
+                willingnessMap[ufid] = ActorWillingness{acceptProb, WillingnessStance::Neutral};
+            }
+        }
+        ThreadDataStore::GetSingleton().RecordPendingWillingness(willingnessMap);
 
         nlohmann::json result;
         result["threadID"]            = threadID;
@@ -1575,6 +1662,7 @@ bool EvaluateJoinOngoingSex(
         result["intent"]              = resolvedIntent;
         result["main"]                = std::move(mainArr);
         result["secondary"]           = std::move(secondaryArr);
+        result["willingness"]         = SerializeWillingnessMap(willingnessMap);
         result["reason"]              = reason;
 
         std::string outStr = result.dump();
@@ -1620,6 +1708,7 @@ bool EvaluateInviteToSex(
     std::vector<RoleActorItem> currentRoleActors;
     std::vector<InviteeItem>   inviteeItems;
     std::vector<RE::FormID>    currentParticipantFormIDs;
+    std::vector<RE::FormID>    otherCurrentFormIDs;
     std::vector<std::string>   currentActorNameVec;
     std::vector<std::string>   otherCurrentNameVec;
     std::vector<std::string>   inviteeNameVec;
@@ -1640,7 +1729,10 @@ bool EvaluateInviteToSex(
         bool isInviter = (fid == inviterFormID);
         bool isPlayer  = IsPlayerFormID(fid);
         if (isInviter) inviterName = displayName;
-        if (!isInviter && !isPlayer) otherCurrentNameVec.push_back(displayName);
+        if (!isInviter && !isPlayer) {
+            otherCurrentNameVec.push_back(displayName);
+            otherCurrentFormIDs.push_back(fid);
+        }
 
         currentRoleActors.push_back(RoleActorItem{static_cast<uint32_t>(fid), displayName});
         currentActorNameVec.push_back(displayName);
@@ -1767,8 +1859,12 @@ bool EvaluateInviteToSex(
 
     if (inviteCombos.empty()) return false;
 
+    nlohmann::json eventFilterUUIDs = currentActorUUIDs;
+    for (const auto& u : inviteeUUIDs) eventFilterUUIDs.push_back(u);
+
     nlohmann::json ctx;
     ctx["currentActors"]       = std::move(currentActorUUIDs);
+    ctx["eventFilterUUIDs"]    = std::move(eventFilterUUIDs);
     ctx["currentActorNames"]   = OStimNet::FormatActorList(currentActorNameVec);
     ctx["otherCurrentNames"]   = OStimNet::FormatActorList(otherCurrentNameVec);
     ctx["checkCurrentConsent"] = checkCurrentConsent;
@@ -1789,7 +1885,7 @@ bool EvaluateInviteToSex(
                     threadID, inviterName, inviteeItems.size(), inviteCombos.size());
 
     auto callbackHolder = std::make_shared<std::function<void(const char*, const char*, int)>>();
-    *callbackHolder = [callbackHolder, inviteCombos, inviteeItems, checkCurrentConsent,
+    *callbackHolder = [callbackHolder, inviteCombos, inviteeItems, otherCurrentFormIDs, checkCurrentConsent,
                        threadID, inviterFormID, sanitizedInviteeFormIDs, currentParticipantFormIDs,
                        currentIntent, evalId, reason, contextJson, templateName, fallbackToChat](
                           const char* answer, const char* resultJson, int success) {
@@ -1847,15 +1943,26 @@ bool EvaluateInviteToSex(
             inviteesArrAll.push_back(static_cast<uint32_t>(fid));
 
         bool currentAccepted = true;
+        double currentAcceptProb = 1.0;
         if (checkCurrentConsent) {
-            currentAccepted = GetNoulAnswer(answers, "current_accept", true);
+            currentAccepted = GetNoulAnswer(answers, "current_accept", true, &currentAcceptProb);
+            SKSE::log::info("SkyrimNetDecisions::EvaluateInviteToSex: current_accept={} (noul={:.3f})",
+                            currentAccepted, currentAcceptProb);
         }
 
         uint32_t willingMask = 0;
+        std::unordered_map<uint32_t, double> inviteeNoulScores;
         for (size_t i = 0; i < inviteeItems.size(); ++i) {
+            double noulProb = -1.0;
             bool willing = inviteeItems[i].isPlayer
                 ? true
-                : GetNoulAnswer(answers, "willing_" + inviteeItems[i].key, false);
+                : GetNoulAnswer(answers, "willing_" + inviteeItems[i].key, false, &noulProb);
+            if (!inviteeItems[i].isPlayer) {
+                inviteeNoulScores[inviteeItems[i].formID] = noulProb;
+                SKSE::log::info("SkyrimNetDecisions::EvaluateInviteToSex: {} (willing_{}) -> willing={} (noul={:.3f}, stance={})",
+                                inviteeItems[i].name, inviteeItems[i].key, willing, noulProb,
+                                willing ? WillingnessStanceToString(DeriveWillingnessStance(noulProb, false, false)) : "refused");
+            }
             if (willing) willingMask |= (1u << i);
         }
 
@@ -1902,8 +2009,31 @@ bool EvaluateInviteToSex(
 
         nlohmann::json mainArr      = nlohmann::json::array();
         nlohmann::json secondaryArr = nlohmann::json::array();
+        std::unordered_set<uint32_t> secSet;
         for (uint32_t fid : selectedCombo->mainFormIDs)      mainArr.push_back(fid);
-        for (uint32_t fid : selectedCombo->secondaryFormIDs) secondaryArr.push_back(fid);
+        for (uint32_t fid : selectedCombo->secondaryFormIDs) {
+            secondaryArr.push_back(fid);
+            secSet.insert(fid);
+        }
+
+        const bool isAggIntent = (resolvedIntent == "aggressive");
+        std::unordered_map<uint32_t, ActorWillingness> willingnessMap;
+        for (uint32_t fid : selectedCombo->acceptedInviteeFormIDs) {
+            const bool isPl = IsPlayerFormID(static_cast<RE::FormID>(fid));
+            const bool isAggVic = isAggIntent && secSet.count(fid) > 0;
+            double sc = inviteeNoulScores.contains(fid) ? inviteeNoulScores[fid] : -1.0;
+            willingnessMap[fid] = ActorWillingness{sc, DeriveWillingnessStance(sc, isPl, isAggVic)};
+        }
+        if (checkCurrentConsent && currentAcceptProb < kWillingnessEnthusiasticThreshold) {
+            for (RE::FormID fid : otherCurrentFormIDs) {
+                const uint32_t ufid = static_cast<uint32_t>(fid);
+                const bool isAggVic = isAggIntent && secSet.count(ufid) > 0;
+                willingnessMap[ufid] = isAggVic
+                    ? ActorWillingness{-1.0, WillingnessStance::Forced}
+                    : ActorWillingness{currentAcceptProb, WillingnessStance::Neutral};
+            }
+        }
+        ThreadDataStore::GetSingleton().RecordPendingWillingness(willingnessMap);
 
         nlohmann::json acceptedInviteesArr = nlohmann::json::array();
         std::unordered_set<uint32_t> acceptedSet(
@@ -1929,6 +2059,7 @@ bool EvaluateInviteToSex(
         result["intent"]              = resolvedIntent;
         result["main"]                = std::move(mainArr);
         result["secondary"]           = std::move(secondaryArr);
+        result["willingness"]         = SerializeWillingnessMap(willingnessMap);
         result["reason"]              = reason;
 
         std::string outStr = result.dump();
@@ -2210,11 +2341,19 @@ bool EvaluateLocationScan(
                     const auto& answers4 = parsed4["answers"];
                     uint32_t willingMask = 1u;  // Initiator (index 0) is always willing
                     size_t   willingCount = 1;
+                    std::unordered_map<uint32_t, double> noulScores;
 
                     for (size_t i = 1; i < sceneSnaps.size(); ++i) {
+                        double noulProb = -1.0;
                         bool willing = sceneSnaps[i].isPlayer
                             ? true
-                            : GetNoulAnswer(answers4, "willing_" + sceneSnaps[i].key, true);
+                            : GetNoulAnswer(answers4, "willing_" + sceneSnaps[i].key, true, &noulProb);
+                        if (!sceneSnaps[i].isPlayer) {
+                            noulScores[static_cast<uint32_t>(sceneSnaps[i].formID)] = noulProb;
+                            SKSE::log::info("SkyrimNetDecisions::EvaluateLocationScan Step 4: {} (willing_{}) -> willing={} (noul={:.3f}, stance={})",
+                                            sceneSnaps[i].name, sceneSnaps[i].key, willing, noulProb,
+                                            willing ? WillingnessStanceToString(DeriveWillingnessStance(noulProb, false, false)) : "refused");
+                        }
                         if (willing) {
                             willingMask |= (1u << i);
                             ++willingCount;
@@ -2274,11 +2413,37 @@ bool EvaluateLocationScan(
                                            IsMaleFemalePair(willingFIDs) &&
                                            GetNoulAnswer(answers4, "undress", false);
 
+                    const bool isAggIntent = (resolvedIntent == "aggressive");
+                    const uint32_t initFid = static_cast<uint32_t>(sceneSnaps[0].formID);
+                    std::unordered_map<uint32_t, ActorWillingness> willingnessMap;
+                    for (uint32_t fid : selectedCombo->mainFormIDs) {
+                        const bool isPl = IsPlayerFormID(static_cast<RE::FormID>(fid));
+                        if (fid == initFid && !isPl) {
+                            willingnessMap[fid] = ActorWillingness{-1.0, WillingnessStance::Enthusiastic};
+                        } else {
+                            double sc = noulScores.contains(fid) ? noulScores[fid] : -1.0;
+                            willingnessMap[fid] = ActorWillingness{sc, DeriveWillingnessStance(sc, isPl, false)};
+                        }
+                    }
+                    for (uint32_t fid : selectedCombo->secondaryFormIDs) {
+                        const bool isPl = IsPlayerFormID(static_cast<RE::FormID>(fid));
+                        if (isAggIntent) {
+                            willingnessMap[fid] = ActorWillingness{-1.0, WillingnessStance::Forced};
+                        } else if (fid == initFid && !isPl) {
+                            willingnessMap[fid] = ActorWillingness{-1.0, WillingnessStance::Enthusiastic};
+                        } else {
+                            double sc = noulScores.contains(fid) ? noulScores[fid] : -1.0;
+                            willingnessMap[fid] = ActorWillingness{sc, DeriveWillingnessStance(sc, isPl, false)};
+                        }
+                    }
+                    ThreadDataStore::GetSingleton().RecordPendingWillingness(willingnessMap);
+
                     nlohmann::json result;
                     result["intent"]      = resolvedIntent;
                     result["undressMode"] = doUndress ? "true" : "false";
                     result["main"]        = std::move(mainArr);
                     result["secondary"]   = std::move(secondaryArr);
+                    result["willingness"] = SerializeWillingnessMap(willingnessMap);
                     result["furniture"]   = rawFurn;
 
                     float numArg = (willingCount < sceneSnaps.size()) ? 3.0f : 1.0f;
@@ -2841,6 +3006,135 @@ void SelectTransitionSpeaker(
     if (!queued) {
         onDone(fallbackFID);
     }
+}
+
+// =============================================================================
+// 10. EvaluateThreadWillingness (mid-thread live stance re-evaluation)
+// =============================================================================
+
+bool EvaluateThreadWillingness(int threadID) {
+    if (!IsAvailable() || threadID < 0) return false;
+
+    auto& store = ThreadDataStore::GetSingleton();
+    if (!store.TryBeginWillingnessEval(threadID, /*cooldownSeconds=*/20)) {
+        return false;
+    }
+
+    struct NpcSnap {
+        std::string key;
+        uint32_t    formID = 0;
+        uint64_t    uuid   = 0;
+        std::string name;
+    };
+
+    const auto actors   = store.GetActorPtrs(threadID);
+    const auto mainPtrs = store.GetMainActors(threadID);
+    std::vector<NpcSnap>     npcSnaps;
+    std::vector<std::string> allNames;
+    nlohmann::json           participantsList = nlohmann::json::array();
+    nlohmann::json           eventFilterUUIDs = nlohmann::json::array();
+
+    for (RE::Actor* a : actors) {
+        if (!a) continue;
+        const uint32_t fid  = static_cast<uint32_t>(a->GetFormID());
+        const uint64_t uuid = ActorToUUID(a);
+        const std::string name = SanitizeSingleLine(ThreadDataStore::GetActorDisplayName(a, "Actor"), "Actor");
+        allNames.push_back(name);
+        if (uuid != 0) eventFilterUUIDs.push_back(uuid);
+
+        if (IsPlayerFormID(a->GetFormID()) || uuid == 0) continue;
+
+        const bool isMain = std::find(mainPtrs.begin(), mainPtrs.end(), a) != mainPtrs.end();
+        const auto curW   = store.GetActorWillingnessForActor(threadID, fid);
+
+        NpcSnap snap;
+        snap.key    = "p_" + std::to_string(npcSnaps.size() + 1);
+        snap.formID = fid;
+        snap.uuid   = uuid;
+        snap.name   = name;
+        npcSnaps.push_back(snap);
+
+        nlohmann::json pObj;
+        pObj["key"]           = snap.key;
+        pObj["uuid"]          = snap.uuid;
+        pObj["name"]          = snap.name;
+        pObj["role"]          = isMain ? "main" : "secondary";
+        pObj["currentStance"] = WillingnessStanceToString(curW.stance);
+        participantsList.push_back(std::move(pObj));
+    }
+
+    if (npcSnaps.empty()) {
+        store.FinishWillingnessEval(threadID);
+        return false;
+    }
+
+    nlohmann::json ctx;
+    ctx["threadID"]         = threadID;
+    ctx["intent"]           = OStimNet::IntentToString(store.GetIntent(threadID));
+    ctx["threadType"]       = ThreadTypeToString(store.GetThreadType(threadID));
+    ctx["actorNames"]       = OStimNet::FormatActorList(allNames);
+    ctx["sceneDescription"] = OStimNet::GetSceneDescription(static_cast<uint32_t>(threadID));
+    ctx["participantsList"] = std::move(participantsList);
+    ctx["eventFilterUUIDs"] = std::move(eventFilterUUIDs);
+
+    const std::string contextJson  = ctx.dump();
+    const std::string templateName = "ostimnet_evaluate_thread_willingness";
+    const auto expectedEpoch       = OStimNet::UI::GetSessionEpoch();
+
+    SKSE::log::debug("SkyrimNetDecisions::EvaluateThreadWillingness: queuing mid-thread stance check for thread {} ({} NPC(s))",
+                     threadID, npcSnaps.size());
+
+    bool queued = PublicSendCustomDecisionToLLM(
+        templateName.c_str(),
+        contextJson.c_str(),
+        kDefaultMaxProbabilities,
+        [threadID, npcSnaps = std::move(npcSnaps), expectedEpoch](
+            const char*, const char* resultJson, int success) {
+            std::string jsonCopy = resultJson ? std::string(resultJson) : std::string{};
+            OStimNet::UI::AddEpochTask(
+                expectedEpoch,
+                [threadID, npcSnaps, jsonCopy = std::move(jsonCopy), success]() {
+                    auto& reg = ThreadDataStore::GetSingleton();
+                    reg.FinishWillingnessEval(threadID);
+                    if (!success || jsonCopy.empty() || !reg.IsActive(threadID)) {
+                        return;
+                    }
+                    auto parsed = nlohmann::json::parse(jsonCopy, nullptr, /*allow_exceptions=*/false);
+                    if (parsed.is_discarded() || !parsed.contains("answers") || !parsed["answers"].is_object()) {
+                        return;
+                    }
+                    const auto& answers = parsed["answers"];
+                    for (const auto& s : npcSnaps) {
+                        double noulProb = -1.0;
+                        GetNoulAnswer(answers, "willing_" + s.key, true, &noulProb);
+                        if (noulProb < 0.0) continue;
+                        WillingnessStance oldStance = WillingnessStance::Unknown;
+                        WillingnessStance newStance = WillingnessStance::Unknown;
+                        bool changed = reg.UpdateActorWillingnessMidThread(
+                            threadID, s.formID, noulProb, oldStance, newStance);
+                        if (changed) {
+                            SKSE::log::info(
+                                "SkyrimNetDecisions::EvaluateThreadWillingness: thread {} '{}' stance shifted {} -> {} (noul={:.3f})",
+                                threadID, s.name,
+                                WillingnessStanceToString(oldStance),
+                                WillingnessStanceToString(newStance),
+                                noulProb);
+                        } else {
+                            SKSE::log::debug(
+                                "SkyrimNetDecisions::EvaluateThreadWillingness: thread {} '{}' stance stayed {} (noul={:.3f})",
+                                threadID, s.name,
+                                WillingnessStanceToString(newStance),
+                                noulProb);
+                        }
+                    }
+                });
+        });
+
+    if (!queued) {
+        store.FinishWillingnessEval(threadID);
+        return false;
+    }
+    return true;
 }
 
 }  // namespace OStimNet::SkyrimNetDecisions

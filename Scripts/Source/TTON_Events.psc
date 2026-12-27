@@ -41,6 +41,10 @@ Function RegisterEventSchema() global
         + "{\"name\": \"threadType\", \"type\": 0, \"required\": false, \"description\": \"Thread category: sexual|care|dance.\"}," \
         + "{\"name\": \"skipTrigger\", \"type\": 2, \"required\": false, \"description\": \"If trigger should be skipped.\"}," \
         + "{\"name\": \"speaker\", \"type\": 0, \"required\": false, \"description\": \"Speaker actor name.\"}," \
+        + "{\"name\": \"hasNeutralParticipant\", \"type\": 2, \"required\": false, \"description\": \"True if any participant passed consent in the neutral (unamplified) band.\"}," \
+        + "{\"name\": \"mainNeutral\", \"type\": 2, \"required\": false, \"description\": \"True if any main-role participant is in the neutral stance.\"}," \
+        + "{\"name\": \"secondaryNeutral\", \"type\": 2, \"required\": false, \"description\": \"True if any secondary-role participant is in the neutral stance.\"}," \
+        + "{\"name\": \"neutralActorNames\", \"type\": 0, \"required\": false, \"description\": \"Formatted display names of participants in the neutral stance, if any.\"}," \
         + "{\"name\": \"threadID\", \"type\": 1, \"required\": true, \"description\": \"OStim Thread ID.\"}" \
         +"]"
     string renderTemplateCompact = "\"{{render_template(\\\"helpers/ostimnet_event_compact\\\")}}\""
