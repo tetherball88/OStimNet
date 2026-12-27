@@ -12,6 +12,15 @@
 
 ---
 
+## v2.12.1-actionsv2
+
+### Added
+
+- **Vampire Bite Actions v2.0 (`StartVampireBite`, `ChangeToVampireBite`)** — Ported the directional non-sexual and mid-scene vampire bite / blood-feeding actions to **SkyrimNet Actions v2.0** (`version: 2`), backed by 5 new C++ `choicesFrom` decorators (`ostimnet_vampire_bite_biter_choices`, `ostimnet_vampire_bite_target_choices`, `ostimnet_vampire_bite_intent_choices`, `ostimnet_thread_vampire_biter_choices`, and `ostimnet_thread_vampire_target_choices`) and updated routing exclusions across sibling actions.
+- **Includes All OStimNet v2.11.1 – v2.12.1 Changes** — Rebased onto `v2.12.1`, incorporating directional vampire bite scenes, startup dependency requirements checks, proposed scene details in mid-scene confirmation modals, `OStimHotSwap` thread continuations, `IsThreadPending` / lifecycle events, futanari (`TNG` / `SoS`) & dominance role fixes, NPC furniture-walk priority improvements, and the Skyrim SE `1.7.99+` / `1.7.104` startup crash fix (requires **OStim Navigator v2.7.0+** and a **SkyrimNet Actions v2.0** build).
+
+---
+
 ## v2.12.1
 
 ### Fixed
