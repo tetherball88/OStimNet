@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.12.2-actionsv2
+
+### Changed
+
+- **Rebased onto OStimNet v2.12.2** — Incorporates all `v2.12.2` changes with **SkyrimNet Actions v2.0** (`version: 2`) support and C++ `choicesFrom` decorators (requires **OStim Navigator v2.7.0+** and a **SkyrimNet Actions v2.0** build):
+  - **Per-Actor Willingness Stance & Mid-Thread Refresh** — Preserves per-actor consent willingness stances (`neutral` vs. `enthusiastic`) across pre-start, non-sexual, join, invite, and location-scan evaluations so hesitant participants receive grounded, neutral framing in scene prompts, voice modifiers, event payloads, and encounter summaries, and adds a throttled mid-thread willingness check (`ostimnet_evaluate_thread_willingness.prompt`) driven by ongoing dialogue and thoughts; also scopes consent-evaluation recent events to participating actors and clears pending willingness data on modal decline/abort.
+  - **Same-ID Thread Continuation Claim Handling & Prompt Intent Reference** — Parked confirmed `ThreadRegistry` claims separately from active/ended thread slots so reused `threadID` continuations no longer lose ended predecessor state, and removed undefined `intent` variable fallbacks in `0201_ostim_scenes.prompt`.
+
+---
+
 ## v2.12.2
 
 ### Changed

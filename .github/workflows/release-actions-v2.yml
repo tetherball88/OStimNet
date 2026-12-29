@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Version tag to test (e.g. v2.12.1-actionsv2)"
+        description: "Version tag to test (e.g. v2.12.2-actionsv2)"
         required: true
-        default: "v2.12.1-actionsv2"
+        default: "v2.12.2-actionsv2"
         type: string
       dry_run:
         description: "Dry run (skip GitHub Pre-release creation)"
