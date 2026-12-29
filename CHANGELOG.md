@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.12.2
+
+### Changed
+
+- **Per-Actor Willingness Stance & Mid-Thread Refresh** — Preserves per-actor consent willingness stances (`neutral` vs. `enthusiastic`) from pre-start, non-sexual, join, invite, and location-scan evaluations so hesitant or reluctant participants receive grounded, neutral framing in scene prompts, voice modifiers, event payloads, and encounter summaries instead of forced enthusiasm, and adds a lightweight throttled mid-thread willingness check (`ostimnet_evaluate_thread_willingness.prompt`) driven by ongoing dialogue and thoughts so stances can shift naturally during consensual sexual and dance threads; also scopes consent-evaluation recent events to participating actors and clears pending willingness data if a confirmation modal is declined or aborted.
+
+### Fixed
+
+- **Same-ID Thread Continuation Claim Handling & Prompt Intent Reference** — Parked confirmed `ThreadRegistry` claims separately from active/ended thread slots so starting a new OStimNet claim on a reused `threadID` no longer wipes an ended predecessor's state during same-ID continuations, and removed undefined `intent` variable fallbacks in `0201_ostim_scenes.prompt`.
+
+---
+
 ## v2.12.1
 
 ### Fixed
